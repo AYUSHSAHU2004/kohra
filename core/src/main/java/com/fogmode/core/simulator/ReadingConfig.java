@@ -12,6 +12,8 @@ final class ReadingConfig {
     static final double MAX_REPORT_DELAY_MINUTES = 180.0;
     // A reasonable rounding chance at gap level 1, not measured from real data.
     static final double MAX_ROUNDING_PROBABILITY = 1.0;
+    // A reasonable threshold where all delays use five-minute precision, not measured from real data.
+    static final double ROUNDING_FULL_GAP_LEVEL = 0.5;
     // A reasonable report precision for the mock feed, not measured from real data.
     static final double DELAY_ROUNDING_MINUTES = 5.0;
 

@@ -2,9 +2,9 @@
 
 ## Current status
 
-- Last finished phase: Phase 3 — Patchy readings (DONE).
-- Current phase: Phase 3 — Patchy readings (DONE).
-- Next phase: Phase 4 — Predictor. Do not start it until requested.
+- Last finished phase: Phase 4 — Predictor (DONE).
+- Current phase: Phase 4 — Predictor (DONE).
+- Next phase: Phase 5 — Alerts. Do not start it until requested.
 
 ## How to run and test
 
@@ -37,8 +37,8 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | 0 | Setup | DONE | Project skeleton and handoff files | `pom.xml`, `core/`, `lambdas/`, `AGENTS.md`, `SPEC.md`, `PROGRESS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 1 test passed, 0 failures |
 | 1 | Train data | DONE | Eight cross-checked train schedules, JDK-only JSON loader, records, date-aware trip and backup-train validation | `core/src/main/java/com/fogmode/core/`, `core/src/main/resources/timetable/`, `SPEC.md`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 10 tests passed, 0 failures, 0 errors |
 | 2 | Simulator | DONE | Smooth time-of-day fog curve, seeded section-delay model, hidden truth for trip and backup services, connection outcome, worsening-fog replay and CLI | `core/src/main/java/com/fogmode/core/simulator/`, `core/src/test/java/com/fogmode/core/simulator/`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 18 tests passed, 0 failures, 0 errors |
-| 3 | Patchy readings | DONE | Reading record, gap-level quality control, seed-stable MockProvider, freshness helper and side-by-side truth/feed CLI | `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/simulator/MockProvider.java`, `core/src/test/java/com/fogmode/core/simulator/MockProviderTest.java`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 23 tests passed, 0 failures, 0 errors |
-| 4 | Predictor | TODO | | | |
+| 3 | Patchy readings | DONE | Reading record, gap-level quality control, seed-stable MockProvider, freshness helper and side-by-side truth/feed CLI | `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/simulator/MockProvider.java`, `core/src/test/java/com/fogmode/core/simulator/MockProviderTest.java`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 24 tests passed, 0 failures, 0 errors |
+| 4 | Predictor | DONE | Seeded noisy forecast, 88,000-row simulated delay history, grouped fallback sampling, 5,000-future predictor and 30-minute demo curves | `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/DelayHistoryGenerator.java`, `core/src/main/resources/history/section-delay-history.csv`, `core/src/test/java/com/fogmode/core/predictor/` | `.\mvnw.cmd test` — BUILD SUCCESS; 34 tests passed, 0 failures, 0 errors |
 | 5 | Alerts | TODO | | | |
 | 6 | Accuracy test | TODO | | | |
 | 7 | AWS base | TODO | | | |
@@ -119,10 +119,24 @@ These are simulator outputs from reasonable assumptions, not measured train-dela
 - `Reading` contains only train number, station code, observed time, reported time, reported delay and sequence. Its constructor rejects reports before observation and invalid delays/sequences.
 - `DataQuality` exposes one bounded gap level. `MockProvider` uses the truth run's seed to make missing, late, repeated-old and rounded updates repeatable; feed queries exclude any report after the requested simulated time.
 - Repeated reports keep the old `observedAt` and delay but receive a new sequence and later `reportedAt`. `ReadingAge` selects the newest visible `observedAt`, so an old repeat cannot refresh age.
-- At gap 0, the provider returns every station update immediately. Tests compare low and high gap levels over 100 seeds and verify higher gaps yield fewer readings and greater average age; maximum gap rounds delays to five-minute increments.
+- At gap 0, the provider returns every station update immediately. Tests compare low and high gap levels over 100 seeds and verify higher gaps yield fewer readings and greater average age; gap 0.5 and above round all reported delays to five-minute increments.
 - The requested CLI sample is `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli 42 0.7 0.6`. It produced 44 truth station events, 35 visible readings, 18 missing current updates, 35 late reports and 9 repeated old reports. The side-by-side output labels missing, late and repeated rows explicitly.
-- Final full test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 23 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor. Phase 3 tests cover seeded repeatability, no early visibility, reported-after-observed ordering, lower/older feeds at higher gap, repeat-safe age, gap-0 completeness and max-gap rounding.
+- `MockProviderTest.seed42Fog07Gap06FeedRoundsEveryReportedDelayToNearestFiveMinutes` confirms the same seed 42 / fog 0.7 / gap 0.6 feed reports every delay in five-minute increments.
+- Final full test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 24 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor. Phase 3 tests cover seeded repeatability, no early visibility, reported-after-observed ordering, lower/older feeds at higher gap, repeat-safe age, gap-0 completeness and five-minute rounding.
 - No third-party dependencies were added; `CREDITS.md` records the existing tools and licences.
+
+## Phase 4 predictor and review evidence
+
+- The history generator runs the simulator exactly on training seeds 1–2000, cycling through fog levels 0.0–0.9 and grouping section delay changes and origin start delays by scheduled time band, noisy forecast band and section length band. It emits 88,000 simulated observations to `core/src/main/resources/history/section-delay-history.csv`; simulator seeds are not stored in that file, and no seed 100001 or higher is used for history.
+- The forecast helper adds seeded Gaussian error to the real fog level and clips the forecast to 0.0–1.0. The predictor receives only that forecast number, the timetable/trip, readings visible by `now`, the history and an independent Monte Carlo sampling seed. It does not import `TruthRun` or `SimulatorConfig` and cannot read the simulator seed or real fog level.
+- Each 5,000-future sample starts from the latest useful reading or an origin delay drawn from history, samples the remaining section changes for both trains and samples platform change between the confirmed 5/12/25-minute bounds. Empirical section changes include recovery; cumulative delay is clamped so a train is not predicted to depart early. Group fallback expands from time+forecast+length, to time+forecast, to time, then to all samples of that event type when a group has fewer than 30 records.
+- A target junction reading becomes a known event after its reported time has passed; because this simulator keeps the same delay through a stop, the DDU arrival reading also identifies the planned DDU departure after that departure time. If both events are known, the predictor returns 0% or 100% using the usual 12-minute transfer estimate. Otherwise it reports Monte Carlo risk, leg-one P10/P50/P90 arrival, mean leg-two departure, the freshest observed-time age, confidence and a plain-language reason.
+- The separate prediction sampling seed is used only to make Monte Carlo sampling repeatable for identical inputs. It is not the simulator seed and is never copied from simulator truth.
+- Example command: `java -cp core\target\classes com.fogmode.core.simulator.PredictorDemoCli`. It selects one missed and one successful simulated run at fog 0.7 with a 0.2 gap feed, then queries every 30 simulated minutes from 21:00 to 04:00 IST. In the missed example (seed 3005), risk moves from 36.9% at 21:00 to 35.6% at 02:30, then to a definite 100% when the first DDU reading arrives at 03:00. In the successful example (seed 3000), risk starts at 34.6%, falls to 9.3% at 01:30 and becomes 0% when the second DDU reading arrives at 02:30. Full minute-by-minute curves are printed by the command and shown in chat for review.
+- Predictor tests cover increasing first-train delay risk, longer scheduled connection, a late second train, wider arrival ranges with more unknown sections, same-seed determinism, definite outcomes from two reported events, bounded/noisy forecast, sparse-group fallback, history contents and the 5,000-future timing assertion. The Phase 2 source scan still passes. The recorded warmed 5,000-future test took 115 ms in this environment; the test enforces the 1-second limit.
+- Full test result: `.\mvnw.cmd test` — `BUILD SUCCESS`; 34 tests passed, 0 failures, 0 errors across the full Maven reactor. No third-party dependency was added.
+- Review result: both examples are sensible. The missed journey's risk becomes a definite 100% after its late DDU arrival is reported; the successful journey's risk falls to 0% after the second train's DDU update confirms enough margin. Before those updates, the estimates retain uncertainty, which matches the patchy feed.
+- Phase 4 is `DONE`: all requested checks pass and both displayed examples agree with their simulated outcomes. `SPEC.md` was not changed for Phase 4 because the prior authorization limited specification edits to Phase 3 documentation.
 
 ## Known problems
 

@@ -4,7 +4,7 @@
 
 Fog Mode is a winter travel app that estimates whether a student traveling home on two trains may miss the second train when the first is late in winter fog. It should warn early enough to act and name the next train the student could realistically catch.
 
-Phases 1 and 2 are complete. The project has a small, validated timetable and a deterministic simulator around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 3, Patchy readings, is next and remains out of scope until requested.
+Phases 1, 2 and 3 are complete. The project has a small, validated timetable, deterministic simulator and patchy passenger-visible readings around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 4, Predictor, is next and remains out of scope until requested.
 
 ## Hackathon context and decisions
 
@@ -47,7 +47,7 @@ A student travels home on two trains in winter fog. The direct train was waitlis
 
 ## Train data provider
 
-Define a `TrainDataProvider` interface and use `MockProvider` initially. A `RailRadarProvider` may come later and is out of scope for now.
+Define a `TrainDataProvider` interface and use `MockProvider` initially. A provider returns only `Reading` records for requested trains with `reportedAt` no later than the supplied simulated time. A reading contains train number, station code, observed time, reported time, delay minutes and sequence; it contains no truth about future events. `DataQuality` has one 0.0–1.0 gap level that controls missing updates, reporting delay, repeats of earlier readings and delay rounding. At gap 0 every station update is immediate; from gap 0.5 upward reported delays use nearest-five-minute precision. Repeated readings retain the original `observedAt`, so freshness is calculated from observation time rather than report time. The deterministic `MockProvider` is the only readings adapter that consumes `TruthRun`; the predictor receives only the provider interface and readings. A `RailRadarProvider` may come later and is out of scope for now.
 
 ## AWS flow
 
@@ -111,3 +111,12 @@ Spring, Cognito, Amplify, EC2, RDS, Step Functions, any LLM, or any paid API.
 - `worsenFog` returns a new run while leaving events at or before the change time unchanged.
 - Trip/date validation, overnight handling, later-running-train filtering, predictor import boundary, and the simulator behavior have tests; the CLI prints a journey table.
 - The 500-seed heavy-fog sweep meets the fog 0.9 target ranges above while fog 0.0 and 0.3 remain roughly unchanged. `PROGRESS.md` records the table and passing full Maven tests.
+
+## Phase 3: Patchy readings — Done when
+
+- `Reading` has only train number, station code, observed time, reported time, delay minutes and sequence; reports cannot precede observations.
+- A single gap level controls missing station updates, late reports, repeated old reports and rounding. Gap 0 returns every station update; gap 0.5 and above rounds every reported delay to the nearest five minutes.
+- `TrainDataProvider` returns readings only for requested trains and only when their report time is no later than the supplied simulated time. Seeded `MockProvider` uses simulator truth internally without exposing future truth in its readings.
+- The freshness helper calculates age from the latest useful `observedAt`; repeated old reports do not refresh it.
+- Tests cover early visibility, seed repeatability, decreasing/older feeds at higher gap, repeats, gap-0 completeness and rounding. The CLI shows truth and feed rows side by side for fog 0.7 and gap 0.6.
+- `PROGRESS.md` marks Phase 3 `DONE` and records passing full Maven tests.

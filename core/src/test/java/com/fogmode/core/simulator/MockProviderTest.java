@@ -106,6 +106,16 @@ class MockProviderTest {
         assertTrue(readings.stream().allMatch(reading -> reading.delayMinutes() % 5.0 == 0.0));
     }
 
+    @Test
+    void seed42Fog07Gap06FeedRoundsEveryReportedDelayToNearestFiveMinutes() {
+        TruthRun truth = simulator.simulate(trip, new FogLevel(0.7), 42L);
+        List<Reading> readings = new MockProvider(truth, new DataQuality(0.6))
+                .readingsReportedUpTo(afterAllTruthAndPossibleReports(truth), truth.trains().keySet());
+
+        assertFalse(readings.isEmpty());
+        assertTrue(readings.stream().allMatch(reading -> reading.delayMinutes() % 5.0 == 0.0));
+    }
+
     private static OffsetDateTime afterAllTruthAndPossibleReports(TruthRun truth) {
         OffsetDateTime lastEvent = truth.trains().values().stream()
                 .flatMap(train -> train.stops().stream())

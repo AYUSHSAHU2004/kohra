@@ -61,7 +61,9 @@ public final class MockProvider implements TrainDataProvider {
                             lastFresh.delayMinutes(), sequence));
                 } else if (!missing) {
                     double delayMinutes = delayMinutes(event);
-                    if (uniform(seed, key + "|round") < gap * ReadingConfig.MAX_ROUNDING_PROBABILITY) {
+                    double roundingProbability = Math.min(ReadingConfig.MAX_ROUNDING_PROBABILITY,
+                            gap / ReadingConfig.ROUNDING_FULL_GAP_LEVEL);
+                    if (uniform(seed, key + "|round") < roundingProbability) {
                         delayMinutes = Math.round(delayMinutes / ReadingConfig.DELAY_ROUNDING_MINUTES)
                                 * ReadingConfig.DELAY_ROUNDING_MINUTES;
                     }
