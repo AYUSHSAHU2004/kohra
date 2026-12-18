@@ -1,0 +1,22 @@
+# Java and Maven
+target/
+**/target/
+*.class
+bin/
+.classpath
+.project
+.settings/
+
+# Node and Vite
+node_modules/
+dist/
+
+# AWS SAM
+.aws-sam/
+sam-build/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+samconfig.toml
