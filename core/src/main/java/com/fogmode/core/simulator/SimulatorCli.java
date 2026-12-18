@@ -4,13 +4,18 @@ import com.fogmode.core.Timetable;
 import com.fogmode.core.TimetableLoader;
 import com.fogmode.core.Train;
 import com.fogmode.core.Trip;
+import com.fogmode.core.readings.DataQuality;
+import com.fogmode.core.readings.Reading;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Small local runner for one repeatable journey or the requested 500-seed sweep. */
 public final class SimulatorCli {
@@ -27,13 +32,14 @@ public final class SimulatorCli {
             printSweep(simulator, trip);
             return;
         }
-        if (args.length != 2) {
-            System.out.println("Usage: SimulatorCli <seed> <fog-level 0.0..1.0> | --sweep");
+        if (args.length < 2 || args.length > 3) {
+            System.out.println("Usage: SimulatorCli <seed> <fog-level 0.0..1.0> [gap-level 0.0..1.0] | --sweep");
             return;
         }
         long seed = Long.parseLong(args[0]);
         FogLevel fog = new FogLevel(Double.parseDouble(args[1]));
-        printRun(simulator.simulate(trip, fog, seed));
+        DataQuality quality = new DataQuality(args.length == 3 ? Double.parseDouble(args[2]) : 0.0);
+        printRunWithReadings(simulator.simulate(trip, fog, seed), quality);
     }
 
     static Trip demoTrip(Timetable timetable) {
@@ -70,25 +76,103 @@ public final class SimulatorCli {
         }
     }
 
-    static void printRun(TruthRun run) {
-        System.out.printf(Locale.ROOT, "Seed %d | fog %.2f%n", run.seed(), run.initialFog().value());
-        System.out.println("Train | Station | Scheduled arrival | Actual arrival | Scheduled departure | Actual departure");
+    static void printRunWithReadings(TruthRun run, DataQuality quality) {
+        var provider = new MockProvider(run, quality);
+        OffsetDateTime latestEvent = run.trains().values().stream()
+                .flatMap(train -> train.stops().stream())
+                .flatMap(stop -> java.util.stream.Stream.of(stop.actualArrival(), stop.actualDeparture()))
+                .filter(java.util.Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .orElseThrow();
+        OffsetDateTime asOf = latestEvent.plusNanos(Math.round(
+                ReadingConfig.MAX_REPORT_DELAY_MINUTES * SimulatorConfig.NANOS_PER_MINUTE));
+        List<Reading> readings = provider.readingsReportedUpTo(asOf, run.trains().keySet());
+        Map<String, Integer> firstSequenceByObservation = new HashMap<>();
+        for (Reading reading : readings) {
+            String identity = observationIdentity(reading);
+            firstSequenceByObservation.merge(identity, reading.sequence(), Math::min);
+        }
+
+        System.out.printf(Locale.ROOT, "Seed %d | fog %.2f | gap %.2f | feed as of %s IST%n",
+                run.seed(), run.initialFog().value(), quality.gapLevel(), format(asOf));
+        System.out.println("Train | Station | Truth event | Truth delay | Reading observedAt | reportedAt | delay | seq | status");
+        int truthEvents = 0;
+        int missing = 0;
+        int late = 0;
+        int repeated = 0;
         for (SimulatedTrain train : run.trains().values()) {
-            for (TruthStop stop : train.stops()) {
-                System.out.printf("%s | %s | %s | %s | %s | %s%n",
-                        train.trainNumber(), stop.stationCode(), format(stop.scheduledArrival()),
-                        format(stop.actualArrival()), format(stop.scheduledDeparture()),
-                        format(stop.actualDeparture()));
+            for (int index = 0; index < train.stops().size(); index++) {
+                TruthStop stop = train.stops().get(index);
+                EventTimes event = eventTimes(stop);
+                int expectedSequence = index + 1;
+                truthEvents++;
+                List<Reading> atStation = readings.stream()
+                        .filter(reading -> reading.trainNumber().equals(train.trainNumber()))
+                        .filter(reading -> reading.stationCode().equals(stop.stationCode()))
+                        .sorted(Comparator.comparingInt(Reading::sequence))
+                        .toList();
+                boolean currentUpdateSeen = atStation.stream().anyMatch(reading ->
+                        reading.sequence() == expectedSequence && reading.observedAt().equals(event.observedAt()));
+                if (!currentUpdateSeen) {
+                    missing++;
+                }
+                if (atStation.isEmpty()) {
+                    printReadingRow(train.trainNumber(), stop.stationCode(), event, null, "MISSING");
+                } else {
+                    for (Reading reading : atStation) {
+                        String identity = observationIdentity(reading);
+                        boolean isRepeat = reading.sequence() > firstSequenceByObservation.get(identity);
+                        boolean isLate = reading.reportedAt().isAfter(reading.observedAt());
+                        if (isRepeat) {
+                            repeated++;
+                        }
+                        if (isLate) {
+                            late++;
+                        }
+                        String status = isRepeat ? (isLate ? "REPEAT + LATE" : "REPEAT")
+                                : (isLate ? "LATE" : "CURRENT");
+                        if (!currentUpdateSeen) {
+                            status += " (current missing)";
+                        }
+                        printReadingRow(train.trainNumber(), stop.stationCode(), event, reading, status);
+                    }
+                }
             }
         }
+        System.out.printf("Summary: %d truth station events, %d visible readings, %d missing current updates, "
+                        + "%d late reports, %d repeated old reports.%n",
+                truthEvents, readings.size(), missing, late, repeated);
         ConnectionOutcome outcome = run.outcome();
-        System.out.printf(Locale.ROOT,
-                "Connection: %s; platform change %.1f min; margin %+.1f min%n",
-                outcome.madeConnection() ? "made" : "missed",
-                outcome.actualPlatformChangeMinutes(), outcome.marginMinutes());
-        System.out.println("Backup services: " + run.backupTrains().stream()
-                .map(train -> train.trainNumber() + " " + train.train().name())
-                .toList());
+        System.out.printf(Locale.ROOT, "Connection: %s; platform change %.1f min; margin %+.1f min%n",
+                outcome.madeConnection() ? "made" : "missed", outcome.actualPlatformChangeMinutes(), outcome.marginMinutes());
+    }
+
+    private static void printReadingRow(
+            String trainNumber, String stationCode, EventTimes event, Reading reading, String status) {
+        if (reading == null) {
+            System.out.printf(Locale.ROOT, "%s | %s | %s | %.1f | - | - | - | - | %s%n",
+                    trainNumber, stationCode, format(event.observedAt()), event.delayMinutes(), status);
+            return;
+        }
+        System.out.printf(Locale.ROOT, "%s | %s | %s | %.1f | %s | %s | %.1f | %d | %s%n",
+                trainNumber, stationCode, format(event.observedAt()), event.delayMinutes(),
+                format(reading.observedAt()), format(reading.reportedAt()), reading.delayMinutes(),
+                reading.sequence(), status);
+    }
+
+    private static EventTimes eventTimes(TruthStop stop) {
+        if (stop.actualArrival() != null) {
+            return new EventTimes(stop.actualArrival(), minutesBetween(stop.scheduledArrival(), stop.actualArrival()));
+        }
+        return new EventTimes(stop.actualDeparture(), minutesBetween(stop.scheduledDeparture(), stop.actualDeparture()));
+    }
+
+    private static String observationIdentity(Reading reading) {
+        return reading.trainNumber() + "|" + reading.stationCode() + "|" + reading.observedAt()
+                + "|" + reading.delayMinutes();
+    }
+
+    private record EventTimes(OffsetDateTime observedAt, double delayMinutes) {
     }
 
     private static String format(java.time.OffsetDateTime time) {

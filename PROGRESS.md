@@ -2,9 +2,9 @@
 
 ## Current status
 
-- Last finished phase: Phase 2 — Simulator (DONE).
-- Current phase: Phase 2 — Simulator (DONE).
-- Next phase: Phase 3 — Patchy readings. Do not start it until requested.
+- Last finished phase: Phase 3 — Patchy readings (DONE).
+- Current phase: Phase 3 — Patchy readings (DONE).
+- Next phase: Phase 4 — Predictor. Do not start it until requested.
 
 ## How to run and test
 
@@ -37,7 +37,7 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | 0 | Setup | DONE | Project skeleton and handoff files | `pom.xml`, `core/`, `lambdas/`, `AGENTS.md`, `SPEC.md`, `PROGRESS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 1 test passed, 0 failures |
 | 1 | Train data | DONE | Eight cross-checked train schedules, JDK-only JSON loader, records, date-aware trip and backup-train validation | `core/src/main/java/com/fogmode/core/`, `core/src/main/resources/timetable/`, `SPEC.md`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 10 tests passed, 0 failures, 0 errors |
 | 2 | Simulator | DONE | Smooth time-of-day fog curve, seeded section-delay model, hidden truth for trip and backup services, connection outcome, worsening-fog replay and CLI | `core/src/main/java/com/fogmode/core/simulator/`, `core/src/test/java/com/fogmode/core/simulator/`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 18 tests passed, 0 failures, 0 errors |
-| 3 | Patchy readings | TODO | | | |
+| 3 | Patchy readings | DONE | Reading record, gap-level quality control, seed-stable MockProvider, freshness helper and side-by-side truth/feed CLI | `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/simulator/MockProvider.java`, `core/src/test/java/com/fogmode/core/simulator/MockProviderTest.java`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 23 tests passed, 0 failures, 0 errors |
 | 4 | Predictor | TODO | | | |
 | 5 | Alerts | TODO | | | |
 | 6 | Accuracy test | TODO | | | |
@@ -113,6 +113,16 @@ These are simulator outputs from reasonable assumptions, not measured train-dela
 - `SimulatorTest.defaultDemoTripValidatesWhenBothOriginServicesRun` verifies the default Saturday DDU date maps both trains to Friday origins and the complete demo trip validates.
 - The CLI prints a stop-by-stop sample: `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli 42 0.6`. Run the recorded sweep with `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli --sweep`.
 - Final full test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 18 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor. Tests cover the prior Phase 1 timetable cases plus deterministic truth, overnight simulation dates, demo-trip service-day validation, fog curve, 500-seed increasing delay, strictly increasing actual events, no early departures, fog-change history and the predictor boundary.
+
+## Phase 3 patchy readings and completion evidence
+
+- `Reading` contains only train number, station code, observed time, reported time, reported delay and sequence. Its constructor rejects reports before observation and invalid delays/sequences.
+- `DataQuality` exposes one bounded gap level. `MockProvider` uses the truth run's seed to make missing, late, repeated-old and rounded updates repeatable; feed queries exclude any report after the requested simulated time.
+- Repeated reports keep the old `observedAt` and delay but receive a new sequence and later `reportedAt`. `ReadingAge` selects the newest visible `observedAt`, so an old repeat cannot refresh age.
+- At gap 0, the provider returns every station update immediately. Tests compare low and high gap levels over 100 seeds and verify higher gaps yield fewer readings and greater average age; maximum gap rounds delays to five-minute increments.
+- The requested CLI sample is `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli 42 0.7 0.6`. It produced 44 truth station events, 35 visible readings, 18 missing current updates, 35 late reports and 9 repeated old reports. The side-by-side output labels missing, late and repeated rows explicitly.
+- Final full test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 23 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor. Phase 3 tests cover seeded repeatability, no early visibility, reported-after-observed ordering, lower/older feeds at higher gap, repeat-safe age, gap-0 completeness and max-gap rounding.
+- No third-party dependencies were added; `CREDITS.md` records the existing tools and licences.
 
 ## Known problems
 
