@@ -103,7 +103,8 @@ public final class Simulator {
                     double priorDelay = delayMinutes;
                     FogLevel sectionFog = fogAt(current, previousActualDeparture, initialFog, changes);
                     double generated = sectionDelayMinutes(seed, train.number(), i - 1, sectionMinutes,
-                            sectionFog, previousActualDeparture);
+                            sectionFog, previousActualDeparture)
+                            * heavyFogDelayMultiplier(sectionFog);
                     double recovery = recoveryMinutes(seed, train.number(), i - 1);
                     delayMinutes = Math.max(0.0, priorDelay + generated - recovery);
                     double minPhysicallyPossible = Math.max(0.0, priorDelay
@@ -197,6 +198,12 @@ public final class Simulator {
             delay += exponential(seed, key + "|shock-size", shockMean);
         }
         return delay;
+    }
+
+    private static double heavyFogDelayMultiplier(FogLevel fog) {
+        double ramp = Math.max(0.0, (fog.value() - SimulatorConfig.HEAVY_FOG_THRESHOLD)
+                / SimulatorConfig.HEAVY_FOG_RAMP);
+        return 1.0 + SimulatorConfig.HEAVY_FOG_EXTRA_DELAY_SCALE * ramp * ramp;
     }
 
     private static double recoveryMinutes(long seed, String train, int section) {

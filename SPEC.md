@@ -4,7 +4,7 @@
 
 Fog Mode is a winter travel app that estimates whether a student traveling home on two trains may miss the second train when the first is late in winter fog. It should warn early enough to act and name the next train the student could realistically catch.
 
-Phase 1, Train data, is complete. The project has a small, validated timetable around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 2 is next and remains out of scope until requested.
+Phases 1 and 2 are complete. The project has a small, validated timetable and a deterministic simulator around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 3, Patchy readings, is next and remains out of scope until requested.
 
 ## Hackathon context and decisions
 
@@ -18,6 +18,13 @@ Phase 1, Train data, is complete. The project has a small, validated timetable a
 ## Problem
 
 A student travels home on two trains in winter fog. The direct train was waitlisted, so the passenger is using a split journey: New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). The first train may run late and the passenger may miss the second. Fog Mode shows the chance of missing it, warns early enough to act and names the next train they could realistically catch.
+
+## Phase 2 demo connection and fog targets
+
+- Default demo connection: train 12424 Dibrugarh Rajdhani from NDLS to DDU, then train 12306 Kolkata Rajdhani from DDU to PNBE.
+- The passenger reaches DDU on Saturday, 2026-12-19. Both DDU stops are day 2, so both services originate Friday, 2026-12-18. Train 12424 runs daily; train 12306 runs Friday from its origin. The selected schedule is 01:13 arrival at DDU and 01:40 departure, with 5/12/25-minute platform-change estimates.
+- Simulator calibration constants remain reasonable assumptions, not measurements from railway data. For this demo trip and a 500-seed sweep, fog 0.9 targets are 60–120 minutes average DDU arrival delay, 150–240 minutes at the 90th percentile, and 35–55% missed connections.
+- Recalibrate only the heavy-fog end; fog 0.0 and 0.3 should stay roughly at their previous 500-seed results recorded in `PROGRESS.md`.
 
 ## Data and truth boundaries
 
@@ -95,3 +102,12 @@ Spring, Cognito, Amplify, EC2, RDS, Step Functions, any LLM, or any paid API.
 - Later DDU → PNBE trains are listed in scheduled order and trains not running on their derived origin date are skipped.
 - Tests cover overnight service dates, invalid time order, unknown stations, legs that do not meet, and filtering/ordering later trains.
 - `PROGRESS.md` marks Phase 1 `DONE` and records the passing full Maven test run.
+
+## Phase 2: Simulator — Done when
+
+- A smooth time-of-day fog curve peaks around 04:00–08:00, affects late night and morning most, and has little afternoon impact.
+- Seeded section delays are right-skewed, include small random recovery and possible start lateness, and never produce early departures.
+- `TruthRun` contains actual stop events for the two trip trains and every eligible later backup. Connection outcome uses actual leg-one arrival, actual platform-change time and actual leg-two departure; later leg-two service can save a connection.
+- `worsenFog` returns a new run while leaving events at or before the change time unchanged.
+- Trip/date validation, overnight handling, later-running-train filtering, predictor import boundary, and the simulator behavior have tests; the CLI prints a journey table.
+- The 500-seed heavy-fog sweep meets the fog 0.9 target ranges above while fog 0.0 and 0.3 remain roughly unchanged. `PROGRESS.md` records the table and passing full Maven tests.

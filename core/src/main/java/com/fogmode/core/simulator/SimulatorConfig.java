@@ -40,6 +40,12 @@ final class SimulatorConfig {
     static final double RECOVERY_MEAN_MINUTES = 0.8;
     // A reasonable cap on recovery per section in minutes, not measured from real data.
     static final double MAX_RECOVERY_MINUTES = 2.0;
+    // A reasonable point where the dense-fog-only uplift begins, not measured from real data.
+    static final double HEAVY_FOG_THRESHOLD = 0.6;
+    // A reasonable fog-level range over which the heavy-fog uplift ramps smoothly, not measured from real data.
+    static final double HEAVY_FOG_RAMP = 0.3;
+    // A reasonable extra multiplier that makes section delays 3x at fog 0.9, not measured from real data.
+    static final double HEAVY_FOG_EXTRA_DELAY_SCALE = 2.0;
 
     // A reasonable average start lateness in minutes, not measured from real data.
     static final double START_DELAY_MEAN_MINUTES = 2.0;

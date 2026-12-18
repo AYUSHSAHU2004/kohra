@@ -42,6 +42,16 @@ class SimulatorTest {
     }
 
     @Test
+    void defaultDemoTripValidatesWhenBothOriginServicesRun() {
+        assertEquals(java.time.LocalDate.of(2026, 12, 19), trip.junctionDate());
+        assertEquals(java.time.DayOfWeek.FRIDAY, Timetable.originDateForJunction(
+                trip.firstLegTrain(), trip.junctionStationCode(), trip.junctionDate()).getDayOfWeek());
+        assertEquals(java.time.DayOfWeek.FRIDAY, Timetable.originDateForJunction(
+                trip.secondLegTrain(), trip.junctionStationCode(), trip.junctionDate()).getDayOfWeek());
+        assertTrue(timetable.validateTrip(trip).isEmpty());
+    }
+
+    @Test
     void fogCurvePeaksBeforeMorningAndIsLowInTheAfternoon() {
         FogLevel fog = new FogLevel(0.8);
 
