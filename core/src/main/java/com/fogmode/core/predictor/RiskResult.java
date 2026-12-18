@@ -9,6 +9,7 @@ public record RiskResult(
         OffsetDateTime leg1ArrivalP90,
         OffsetDateTime expectedLeg2Departure,
         long lastReadingAgeMinutes,
+        int usefulReadingCount,
         Confidence confidence,
         String reason,
         boolean definite) {

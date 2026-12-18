@@ -13,6 +13,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
@@ -72,7 +73,7 @@ public final class Predictor {
             boolean missed = margin < 0.0;
             return new RiskResult(missed ? 1.0 : 0.0,
                     knownArrival.at(), knownArrival.at(), knownArrival.at(), knownDeparture.at(),
-                    freshAge, Confidence.HIGH,
+                    freshAge, usefulReadingCount(visible), Confidence.HIGH,
                     "Both junction events have been reported; the result uses the usual platform-change time",
                     true);
         }
@@ -106,7 +107,151 @@ public final class Predictor {
                 plusMinutes(first.targetTime(), arrivalDelays[percentileIndex(0.50)]),
                 plusMinutes(first.targetTime(), arrivalDelays[percentileIndex(0.90)]),
                 plusMinutes(second.targetTime(), averageDepartureDelay), freshAge,
-                confidence, reason, false);
+                usefulReadingCount(visible), confidence, reason, false);
+    }
+
+    /** Estimates backup catches while reusing each future's first-train arrival and transfer draw. */
+    public PredictionAssessment assess(
+            Trip trip, TrainDataProvider provider, OffsetDateTime now, double fogForecast, long samplingSeed) {
+        Objects.requireNonNull(provider, "provider");
+        List<Train> backups = eligibleBackups(trip);
+        Set<String> requested = new HashSet<>();
+        requested.add(trip.firstLegTrain().number());
+        requested.add(trip.secondLegTrain().number());
+        backups.forEach(train -> requested.add(train.number()));
+        List<Reading> readings = provider.readingsReportedUpTo(now, Set.copyOf(requested));
+        return assess(trip, readings, now, fogForecast, samplingSeed);
+    }
+
+    /** List-based overload is useful for deterministic adapters and tests. */
+    public PredictionAssessment assess(
+            Trip trip, List<Reading> readings, OffsetDateTime now, double fogForecast, long samplingSeed) {
+        Objects.requireNonNull(trip, "trip");
+        Objects.requireNonNull(readings, "readings");
+        Objects.requireNonNull(now, "now");
+        validateForecast(fogForecast);
+        List<String> errors = timetable.validateTrip(trip);
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException("Invalid trip:\n - " + String.join("\n - ", errors));
+        }
+
+        List<Train> backupTrains = eligibleBackups(trip);
+        Set<String> supportedTrains = new HashSet<>();
+        supportedTrains.add(trip.firstLegTrain().number());
+        supportedTrains.add(trip.secondLegTrain().number());
+        backupTrains.forEach(train -> supportedTrains.add(train.number()));
+        List<Reading> visible = readings.stream()
+                .filter(reading -> supportedTrains.contains(reading.trainNumber()))
+                .filter(reading -> !reading.reportedAt().isAfter(now))
+                .filter(reading -> !reading.observedAt().isAfter(now))
+                .toList();
+        List<Reading> tripReadings = visible.stream()
+                .filter(reading -> isTripTrain(reading.trainNumber(), trip)).toList();
+
+        PredictionPlan first = plan(trip.firstLegTrain(), trip.junctionStationCode(), trip.junctionDate(),
+                true, tripReadings);
+        PredictionPlan second = plan(trip.secondLegTrain(), trip.junctionStationCode(), trip.junctionDate(),
+                false, tripReadings);
+        List<PredictionPlan> backupPlans = backupTrains.stream()
+                .map(train -> plan(train, trip.junctionStationCode(), trip.junctionDate(), false, visible))
+                .toList();
+
+        KnownEvent knownArrival = knownJunctionEvent(trip.firstLegTrain(), trip.junctionStationCode(),
+                trip.junctionDate(), true, tripReadings, now);
+        KnownEvent knownDeparture = knownJunctionEvent(trip.secondLegTrain(), trip.junctionStationCode(),
+                trip.junctionDate(), false, tripReadings, now);
+        long freshAge = freshestAge(tripReadings, now);
+
+        Random random = new Random(samplingSeed);
+        double[] arrivalDelays = new double[FUTURE_COUNT];
+        double[] departureDelays = new double[FUTURE_COUNT];
+        double[] transferTimes = new double[FUTURE_COUNT];
+        int missedCount = 0;
+        double totalDepartureDelay = 0.0;
+        double connectionGapMinutes = minutesBetween(first.targetTime(), second.targetTime());
+        for (int future = 0; future < FUTURE_COUNT; future++) {
+            double arrivalDelay = knownArrival == null ? sampleTargetDelay(first, fogForecast, random)
+                    : knownArrival.delayMinutes();
+            double departureDelay = knownDeparture == null ? sampleTargetDelay(second, fogForecast, random)
+                    : knownDeparture.delayMinutes();
+            double transferMinutes = samplePlatformChange(trip, random);
+            arrivalDelays[future] = arrivalDelay;
+            departureDelays[future] = departureDelay;
+            transferTimes[future] = transferMinutes;
+            totalDepartureDelay += departureDelay;
+            if (connectionGapMinutes + departureDelay - arrivalDelay - transferMinutes < 0.0) {
+                missedCount++;
+            }
+        }
+
+        RiskResult connectionRisk;
+        if (knownArrival != null && knownDeparture != null) {
+            boolean missed = minutesBetween(knownArrival.at(), knownDeparture.at())
+                    - trip.platformChangeUsualMinutes() < 0.0;
+            connectionRisk = new RiskResult(missed ? 1.0 : 0.0,
+                    knownArrival.at(), knownArrival.at(), knownArrival.at(), knownDeparture.at(),
+                    freshAge, usefulReadingCount(tripReadings), Confidence.HIGH,
+                    "Both junction events have been reported; the result uses the usual platform-change time",
+                    true);
+        } else {
+            double[] arrivalPercentiles = arrivalDelays.clone();
+            java.util.Arrays.sort(arrivalPercentiles);
+            long worstAge = oldestTrainAge(tripReadings, trip, now);
+            connectionRisk = new RiskResult(missedCount / (double) FUTURE_COUNT,
+                    plusMinutes(first.targetTime(), arrivalPercentiles[percentileIndex(0.10)]),
+                    plusMinutes(first.targetTime(), arrivalPercentiles[percentileIndex(0.50)]),
+                    plusMinutes(first.targetTime(), arrivalPercentiles[percentileIndex(0.90)]),
+                    plusMinutes(second.targetTime(), totalDepartureDelay / FUTURE_COUNT),
+                    freshAge, usefulReadingCount(tripReadings), confidence(worstAge, first, second),
+                    reasonFor(first, now), false);
+        }
+
+        List<BackupRisk> backupRisks = new ArrayList<>();
+        for (PredictionPlan backup : backupPlans) {
+            KnownEvent knownBackupDeparture = knownJunctionEvent(
+                    backupTrain(backup.trainNumber()), trip.junctionStationCode(), trip.junctionDate(),
+                    false, visible, now);
+            double departureDelayTotal = 0.0;
+            int catches = 0;
+            for (int future = 0; future < FUTURE_COUNT; future++) {
+                double backupDelay = knownBackupDeparture == null
+                        ? sampleTargetDelay(backup, fogForecast, random)
+                        : knownBackupDeparture.delayMinutes();
+                departureDelayTotal += backupDelay;
+                OffsetDateTime ready = plusMinutes(first.targetTime(), arrivalDelays[future] + transferTimes[future]);
+                OffsetDateTime backupDeparture = plusMinutes(backup.targetTime(), backupDelay);
+                if (!ready.isAfter(backupDeparture)) {
+                    catches++;
+                }
+            }
+            backupRisks.add(new BackupRisk(backupTrain(backup.trainNumber()), backup.targetTime(),
+                    plusMinutes(backup.targetTime(), departureDelayTotal / FUTURE_COUNT),
+                    catches / (double) FUTURE_COUNT));
+        }
+        return new PredictionAssessment(connectionRisk, backupRisks);
+    }
+
+    private List<Train> eligibleBackups(Trip trip) {
+        Stop junction = trip.secondLegTrain().stops().stream()
+                .filter(stop -> stop.stationCode().equals(trip.junctionStationCode()))
+                .findFirst().orElseThrow();
+        LocalDate originDate = Timetable.originDateForJunction(
+                trip.secondLegTrain(), trip.junctionStationCode(), trip.junctionDate());
+        OffsetDateTime scheduledConnection = Timetable.scheduledAt(
+                trip.secondLegTrain(), junction, originDate, true);
+        return timetable.laterTrainsFrom(trip.junctionStationCode(), trip.destinationStationCode(),
+                trip.junctionDate(), scheduledConnection);
+    }
+
+    private Train backupTrain(String trainNumber) {
+        return timetable.train(trainNumber).orElseThrow(() ->
+                new IllegalStateException("Backup train disappeared from timetable: " + trainNumber));
+    }
+
+    private static int usefulReadingCount(List<Reading> readings) {
+        return (int) readings.stream()
+                .map(reading -> reading.trainNumber() + "|" + reading.stationCode() + "|" + reading.observedAt())
+                .distinct().count();
     }
 
     private PredictionPlan plan(

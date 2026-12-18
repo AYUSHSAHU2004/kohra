@@ -118,6 +118,28 @@ class PredictorTest {
     }
 
     @Test
+    void backupCatchChancesAreOrderedAndRepeatableFromTheSameFutures() {
+        PredictionAssessment first = predictor.assess(trip, List.of(), now, 0.7, 772L);
+        PredictionAssessment again = predictor.assess(trip, List.of(), now, 0.7, 772L);
+
+        assertEquals(first, again);
+        assertEquals(List.of("12310", "12394", "12392"), first.backupRisks().stream()
+                .map(value -> value.train().number()).toList());
+        assertTrue(first.backupRisks().stream().allMatch(value ->
+                value.catchProbability() >= 0.0 && value.catchProbability() <= 1.0));
+        assertTrue(first.backupRisks().get(0).scheduledDeparture()
+                .isBefore(first.backupRisks().get(1).scheduledDeparture()));
+    }
+
+    @Test
+    void noLaterScheduledBackupProducesAnEmptyBackupList() {
+        Trip longWait = withSecondDeparture(trip, 380);
+        PredictionAssessment assessment = predictor.assess(longWait, List.of(), now, 0.4, 91L);
+
+        assertTrue(assessment.backupRisks().isEmpty());
+    }
+
+    @Test
     void noisyForecastIsSeededAndClippedToZeroThroughOne() {
         double clear = FogForecastEstimator.noisyForecast(new FogLevel(0.0), 19L);
         double dense = FogForecastEstimator.noisyForecast(new FogLevel(1.0), 20L);
@@ -166,6 +188,10 @@ class PredictorTest {
                 / 60_000_000_000.0;
     }
 
+    private static Trip withSecondDeparture(Trip original, int addMinutes) {
+        return withSecondDeparture(original, original.junctionStationCode(), addMinutes);
+    }
+
     private static Trip withSecondDeparture(Trip original, String junction, int addMinutes) {
         Train old = original.secondLegTrain();
         List<Stop> stops = new ArrayList<>();
@@ -173,6 +199,10 @@ class PredictorTest {
             if (stop.stationCode().equals(junction)) {
                 stops.add(new Stop(stop.stationCode(), stop.arrival(), stop.departure().plusMinutes(addMinutes),
                         stop.dayNumber(), stop.distanceKm()));
+            } else if (stop.stationCode().equals(original.destinationStationCode())
+                    && stop.arrival() != null && !stop.arrival().isAfter(java.time.LocalTime.of(8, 0))) {
+                stops.add(new Stop(stop.stationCode(), stop.arrival().plusMinutes(addMinutes),
+                        stop.departure().plusMinutes(addMinutes), stop.dayNumber(), stop.distanceKm()));
             } else {
                 stops.add(stop);
             }

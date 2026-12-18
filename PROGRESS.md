@@ -3,8 +3,8 @@
 ## Current status
 
 - Last finished phase: Phase 4 — Predictor (DONE).
-- Current phase: Phase 4 — Predictor (DONE).
-- Next phase: Phase 5 — Alerts. Do not start it until requested.
+- Current phase: Phase 5 — Alerts (IN REVIEW; alert wording approval pending).
+- Next phase: Phase 6 — Accuracy test. Do not start it until Phase 5 is DONE.
 
 ## How to run and test
 
@@ -29,6 +29,7 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 - 2026-12-18 — Platform change: best 5 minutes, usual 12 minutes, worst 25 minutes.
 - 2026-12-18 — Schedule day numbers and running days are interpreted relative to departure from each train's true origin. A DDU stop on day 2 means its train originated the prior calendar day.
 - 2026-12-18 — Phase 2 default demo connection: 12424 → 12306 at DDU on 2026-12-19; both trains originate Friday, 2026-12-18, so 12306's Friday-only service runs. The requested fog 0.9 targets are 60–120 minutes average delay, 150–240 minutes at the 90th percentile and 35–55% missed connections, while fog 0.0 and 0.3 stay roughly unchanged.
+- 2026-12-18 — Phase 5 alert defaults approved: warning at 60%, urgent at 85%, recovery below 35% only after a warning, at least 20 simulated minutes between non-urgent alerts, and LOW-confidence alerts wait for a second useful reading that still supports the alert tier unless under 60 minutes remain before the connection.
 
 ## Phase log
 
@@ -39,7 +40,7 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | 2 | Simulator | DONE | Smooth time-of-day fog curve, seeded section-delay model, hidden truth for trip and backup services, connection outcome, worsening-fog replay and CLI | `core/src/main/java/com/fogmode/core/simulator/`, `core/src/test/java/com/fogmode/core/simulator/`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 18 tests passed, 0 failures, 0 errors |
 | 3 | Patchy readings | DONE | Reading record, gap-level quality control, seed-stable MockProvider, freshness helper and side-by-side truth/feed CLI | `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/simulator/MockProvider.java`, `core/src/test/java/com/fogmode/core/simulator/MockProviderTest.java`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 24 tests passed, 0 failures, 0 errors |
 | 4 | Predictor | DONE | Seeded noisy forecast, 88,000-row simulated delay history, grouped fallback sampling, 5,000-future predictor and 30-minute demo curves | `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/DelayHistoryGenerator.java`, `core/src/main/resources/history/section-delay-history.csv`, `core/src/test/java/com/fogmode/core/predictor/` | `.\mvnw.cmd test` — BUILD SUCCESS; 34 tests passed, 0 failures, 0 errors |
-| 5 | Alerts | TODO | | | |
+| 5 | Alerts | IN REVIEW | Alert state machine, repeat-safe IDs, same-futures backup probabilities, 80% fallback recommendation, short message and five-seed history runner | `core/src/main/java/com/fogmode/core/alerts/`, `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/AlertHistoryCli.java`, `core/src/test/java/com/fogmode/core/alerts/` | `\.mvnw.cmd test` — BUILD SUCCESS; 46 tests passed, 0 failures, 0 errors |
 | 6 | Accuracy test | TODO | | | |
 | 7 | AWS base | TODO | | | |
 | 8 | Simulator on AWS | TODO | | | |
@@ -137,6 +138,35 @@ These are simulator outputs from reasonable assumptions, not measured train-dela
 - Full test result: `.\mvnw.cmd test` — `BUILD SUCCESS`; 34 tests passed, 0 failures, 0 errors across the full Maven reactor. No third-party dependency was added.
 - Review result: both examples are sensible. The missed journey's risk becomes a definite 100% after its late DDU arrival is reported; the successful journey's risk falls to 0% after the second train's DDU update confirms enough margin. Before those updates, the estimates retain uncertainty, which matches the patchy feed.
 - Phase 4 is `DONE`: all requested checks pass and both displayed examples agree with their simulated outcomes. `SPEC.md` was not changed for Phase 4 because the prior authorization limited specification edits to Phase 3 documentation.
+
+## Phase 5 alerts and backup train — awaiting wording approval
+
+- The user approved the alert limits: warning at 60%, urgent at 85%, recovery below 35% after a warning, at least 20 simulated minutes between non-urgent alerts, and a LOW-confidence alert waits for a second useful reading that still supports the same tier unless fewer than 60 minutes remain before the scheduled connection departure.
+- `AlertPolicy` is a pure status transition and alert decision. It uses `ON_TRACK`, `AT_RISK`, `URGENT`, `MISSED` and `CONNECTED`; retains the 60%-to-35% hysteresis band; suppresses duplicate `(run,type,step)` alert IDs; applies the 20-minute spacing except to urgent alerts; and emits recovery only after a warning/urgent alert. Definite missed/connected status comes from the predictor's definite result.
+- A low-confidence warning/urgent decision requires at least two distinct useful train/station observation events and the current risk must still meet that alert tier. The wait is waived when the scheduled connecting departure is less than 60 minutes away.
+- `Predictor.assess` uses one Monte Carlo draw per future for both connection trains and reuses that same future's first-train arrival and transfer draw for every backup catch estimate. It lists eligible backup trains in timetable order, respecting origin running days. `BackupRecommendation` picks the first service with at least an 80% catch chance; otherwise it picks the highest chance and flags it as uncertain. An empty list is handled without inventing a service.
+- Alert messages give connection miss risk and reason, a selected backup's number/name/scheduled and expected departure/catch chance (or clearly state no later backup), reading age, and always append `Seat availability not checked. Simulated data.`
+- Full five-seed output command: `java -cp core\target\classes com.fogmode.core.simulator.AlertHistoryCli` (fog 0.7, gap 0.6, checks each 30 simulated minutes). Output from the current implementation:
+
+```text
+Seed 42 | simulated outcome: MISSED
+  19 03:00 | WARNING | Connection at risk: 60% chance of missing train 12306. Last update is 220 minutes old and train 12424 was 10 minutes late. Backup: 12394 Sampoorna Kranti Express from DDU at 03:25 IST (expected 04:42; catch chance 87%). Latest data is 87 minutes old. Seat availability not checked. Simulated data.
+
+Seed 123 | simulated outcome: CONNECTED
+  19 02:00 | CONNECTED | Connection confirmed: 0% chance of missing train 12306. Both junction events have been reported; the result uses the usual platform-change time. Backup: 12310 Rajendra Nagar Tejas Rajdhani from DDU at 02:00 IST (expected 02:20; catch chance 100%). Latest data is 19 minutes old. Seat availability not checked. Simulated data.
+
+Seed 511 | simulated outcome: CONNECTED
+  No alerts sent.
+
+Seed 3000 | simulated outcome: CONNECTED
+  No alerts sent.
+
+Seed 3005 | simulated outcome: MISSED
+  19 03:00 | MISSED | Connection missed: 100% chance of missing train 12306. Both junction events have been reported; the result uses the usual platform-change time. Backup: 12394 Sampoorna Kranti Express from DDU at 03:25 IST (expected 03:45; catch chance 100%). Latest data is 23 minutes old. Seat availability not checked. Simulated data.
+```
+
+- Tests cover 55–65% risk bouncing (one warning), urgent cooldown bypass, 20-minute non-urgent spacing, recovery only after warning, LOW-confidence confirmation and short-time bypass, duplicate IDs, required message fields/caveats, no available backup, ordered/fallback backup selection, deterministic shared-future catch risks and empty backup schedules. Full `\.mvnw.cmd test` result: `BUILD SUCCESS`; 46 tests passed, 0 failures, 0 errors across the Maven reactor. No new library was added; `CREDITS.md` and `README.md` are updated.
+- The approved thresholds are recorded above. Phase 5 remains `IN REVIEW` until the user approves the displayed alert wording. `SPEC.md` was not changed because `AGENTS.md` requires approval before spec edits.
 
 ## Known problems
 

@@ -4,7 +4,7 @@
 
 | Tool | Use |
 | --- | --- |
-| OpenAI Codex | Created the Phase 0 project skeleton, Phase 1 timetable data/loader/validation/tests, Phase 2 simulator and CLI, Phase 3 readings/provider, CLI output and tests, and Phase 4 delay-history generator, Monte Carlo predictor, demo and tests. |
+| OpenAI Codex | Created the Phase 0 project skeleton, Phase 1 timetable data/loader/validation/tests, Phase 2 simulator and CLI, Phase 3 readings/provider, CLI output and tests, Phase 4 delay-history generator/Monte Carlo predictor/demo/tests, and Phase 5 alerts, backup selection, history CLI and tests. |
 
 ## Build tools and libraries
 
