@@ -7,3 +7,5 @@ The Phase 1 timetable contains three trains arriving at DDU and five options fro
 Timetables are taken from public sources as of 2026-12-18 and may differ from current NTES. All delays are simulated.
 
 The project is intended to use AWS for its backend, and the demo must show where AWS fits. On Windows, run the core tests with `.\mvnw.cmd test`; the Maven Wrapper downloads Maven and project dependencies on its first run.
+
+Phase 2 adds a deterministic simulator in `core` for train delays, platform changes, connection outcomes and later backup trains. The delay values are reasonable model assumptions, not measured railway performance. After compiling with the test command, run one journey table with `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli 42 0.6`, or run the 500-seed fog sweep with `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli --sweep`.

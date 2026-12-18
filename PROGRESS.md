@@ -2,9 +2,9 @@
 
 ## Current status
 
-- Last finished phase: Phase 1 — Train data (DONE).
-- Current phase: Phase 1 — Train data (DONE).
-- Next phase: Phase 2 — Simulator. Do not start it until requested.
+- Last finished phase: Phase 2 — Simulator (DONE).
+- Current phase: Phase 2 — Simulator (DONE).
+- Next phase: Phase 3 — Patchy readings. Do not start it until requested.
 
 ## How to run and test
 
@@ -35,7 +35,7 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | --- | --- | --- | --- | --- | --- |
 | 0 | Setup | DONE | Project skeleton and handoff files | `pom.xml`, `core/`, `lambdas/`, `AGENTS.md`, `SPEC.md`, `PROGRESS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 1 test passed, 0 failures |
 | 1 | Train data | DONE | Eight cross-checked train schedules, JDK-only JSON loader, records, date-aware trip and backup-train validation | `core/src/main/java/com/fogmode/core/`, `core/src/main/resources/timetable/`, `SPEC.md`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 10 tests passed, 0 failures, 0 errors |
-| 2 | Simulator | TODO | | | |
+| 2 | Simulator | DONE | Smooth time-of-day fog curve, seeded section-delay model, hidden truth for trip and backup services, connection outcome, worsening-fog replay and CLI | `core/src/main/java/com/fogmode/core/simulator/`, `core/src/test/java/com/fogmode/core/simulator/`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 17 tests passed, 0 failures, 0 errors |
 | 3 | Patchy readings | TODO | | | |
 | 4 | Predictor | TODO | | | |
 | 5 | Alerts | TODO | | | |
@@ -91,6 +91,26 @@ The full route rows for the eight train records are available in `core/src/main/
 - Test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 10 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor.
 - The timetable has been approved in chat: the user approved all eight selected trains and directed the source-majority selection method. Source links, checked-on dates and every recorded schedule conflict are in the JSON resources and this file.
 - No third-party libraries were added in Phase 1. `CREDITS.md` records Codex use and the existing test/build tools and licences.
+
+## Phase 2 sweep and completion evidence
+
+The repeatable demo journey is 12424 Dibrugarh Rajdhani (NDLS → DDU) connecting to 12306 Kolkata Rajdhani (DDU → PNBE) on Saturday, 2026-12-19. Their selected DDU schedule is 01:13 arrival and 01:40 departure. The run includes both trip trains and the three later running backup services 12310, 12394 and 12392. 12304 is excluded because its true-origin service date is Friday, when it does not run. The platform transfer is sampled from a triangular 5/12/25-minute distribution. Sweep seeds are 0–499; the 90th percentile uses the nearest-rank method.
+
+| Fog level | Average DDU arrival delay | 90th percentile delay | Missed connections |
+| ---: | ---: | ---: | ---: |
+| 0.0 | 1.02 min | 3.20 min | 1.4% |
+| 0.3 | 4.59 min | 14.05 min | 9.6% |
+| 0.6 | 12.77 min | 38.13 min | 21.4% |
+| 0.9 | 28.36 min | 77.49 min | 30.0% |
+
+These are simulator outputs from reasonable assumptions, not measured train-delay data. The first calibration used 12314 → 12306 with fog section delay 5 minutes per running hour, 0.12 fog shock probability coefficient and 35-minute fog shock mean; it produced 28.4% misses at fog 0.0 and 26.8% at fog 0.9 because the intended second train's own delays often rescued the connection. To produce clear-weather connections and a meaningful dense-fog risk in the sample, the demo uses the 27-minute 12424 → 12306 gap and the assumptions were adjusted to 14 minutes per running hour, 0.65 fog shock probability coefficient and 60-minute fog shock mean. Every simulation constant and its assumption is documented in package-private `SimulatorConfig`.
+
+- `Simulator` validates each trip against the loaded timetable, converts each service's DDU day number to its own origin date, and filters later backups through the timetable's origin-running-day check.
+- `TruthRun` stores scheduled and actual stop events for the trip trains and each eligible later backup. Connection outcome uses actual first arrival, sampled platform-change time and actual second departure, so lateness of the second train can save the connection.
+- `worsenFog` produces a new run; the test verifies all actual events at or before the change time are unchanged and later truth can change.
+- `SimulatorConfig` is package-private. A source-scanning test watches the predictor package and fails if it imports `SimulatorConfig` or `TruthRun`; no predictor source exists yet.
+- The CLI prints a stop-by-stop sample: `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli 42 0.6`. Run the recorded sweep with `java -cp core\target\classes com.fogmode.core.simulator.SimulatorCli --sweep`.
+- Final full test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 17 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor. Tests cover the prior Phase 1 timetable cases plus deterministic truth, overnight simulation dates, fog curve, 500-seed increasing delay, strictly increasing actual events, no early departures, fog-change history and the predictor boundary.
 
 ## Known problems
 
