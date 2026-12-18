@@ -126,12 +126,19 @@ public final class DelayHistory {
 
     private List<Double> collect(String kind, String time, String forecast, String length) {
         List<Double> values = new ArrayList<>();
-        samples.forEach((group, groupValues) -> {
+        samples.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(
+                        java.util.Comparator.comparing(Group::kind)
+                                .thenComparing(Group::timeBand)
+                                .thenComparing(Group::forecastBand)
+                                .thenComparing(Group::lengthBand)))
+                .forEach(entry -> {
+            Group group = entry.getKey();
             if (group.kind().equals(kind)
                     && (time == null || group.timeBand().equals(time))
                     && (forecast == null || group.forecastBand().equals(forecast))
                     && (length == null || group.lengthBand().equals(length))) {
-                values.addAll(groupValues);
+                values.addAll(entry.getValue());
             }
         });
         return values;

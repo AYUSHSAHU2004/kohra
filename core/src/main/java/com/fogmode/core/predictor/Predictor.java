@@ -5,6 +5,7 @@ import com.fogmode.core.Timetable;
 import com.fogmode.core.Train;
 import com.fogmode.core.Trip;
 import com.fogmode.core.readings.Reading;
+import com.fogmode.core.readings.ReadingType;
 import com.fogmode.core.readings.TrainDataProvider;
 
 import java.time.Duration;
@@ -250,7 +251,9 @@ public final class Predictor {
 
     private static int usefulReadingCount(List<Reading> readings) {
         return (int) readings.stream()
-                .map(reading -> reading.trainNumber() + "|" + reading.stationCode() + "|" + reading.observedAt())
+                .map(reading -> reading.trainNumber() + "|" + reading.type() + "|" + reading.stationCode()
+                        + "|" + reading.sectionFromCode() + "|" + reading.sectionToCode()
+                        + "|" + reading.sectionProgress() + "|" + reading.observedAt())
                 .distinct().count();
     }
 
@@ -265,15 +268,46 @@ public final class Predictor {
         LocalDate originDate = Timetable.originDateForJunction(train, junction, junctionDate);
         OffsetDateTime targetTime = Timetable.scheduledAt(train, targetStop, originDate, !arrivalTarget);
         Reading latest = latestReading(train, visible);
-        int startIndex = latest == null ? 0 : indexOf(train, latest.stationCode());
-        if (startIndex < 0) {
+        int startIndex;
+        double currentSectionProgress = 0.0;
+        boolean checkpointStart = latest != null && latest.type() == ReadingType.CHECKPOINT;
+        if (latest == null) {
+            startIndex = 0;
+        } else if (checkpointStart) {
+            startIndex = indexOf(train, latest.sectionFromCode());
+            if (startIndex < 0 || startIndex + 1 >= train.stops().size()
+                    || !train.stops().get(startIndex + 1).stationCode().equals(latest.sectionToCode())) {
+                startIndex = 0;
+                latest = null;
+                checkpointStart = false;
+            } else {
+                currentSectionProgress = latest.sectionProgress();
+            }
+        } else {
+            startIndex = indexOf(train, latest.stationCode());
+        }
+        if (startIndex < 0 || startIndex > targetIndex) {
             startIndex = 0;
             latest = null;
+            checkpointStart = false;
+            currentSectionProgress = 0.0;
         }
 
         List<SectionStep> sections = new ArrayList<>();
         int lastSection = Math.min(targetIndex, train.stops().size() - 1);
-        for (int index = startIndex; index < lastSection; index++) {
+        int firstSectionIndex = startIndex;
+        if (checkpointStart && startIndex < lastSection) {
+            Stop from = train.stops().get(startIndex);
+            Stop to = train.stops().get(startIndex + 1);
+            OffsetDateTime sectionStart = Timetable.scheduledAt(train, from, originDate, true);
+            OffsetDateTime sectionEnd = Timetable.scheduledAt(train, to, originDate, false);
+            double remainingMinutes = minutesBetween(sectionStart, sectionEnd) * (1.0 - currentSectionProgress);
+            if (remainingMinutes > 0.0) {
+                sections.add(new SectionStep(latest.observedAt().toLocalTime(), remainingMinutes));
+            }
+            firstSectionIndex++;
+        }
+        for (int index = firstSectionIndex; index < lastSection; index++) {
             Stop from = train.stops().get(index);
             Stop to = train.stops().get(index + 1);
             OffsetDateTime sectionStart = Timetable.scheduledAt(train, from, originDate, true);
@@ -333,9 +367,21 @@ public final class Predictor {
     private static Reading latestReading(Train train, List<Reading> readings) {
         return readings.stream()
                 .filter(reading -> reading.trainNumber().equals(train.number()))
-                .filter(reading -> indexOf(train, reading.stationCode()) >= 0)
+                .filter(reading -> reading.type() == ReadingType.STATION
+                        ? indexOf(train, reading.stationCode()) >= 0
+                        : checkpointSectionIndex(train, reading) >= 0)
                 .max(Comparator.comparing(Reading::observedAt).thenComparingInt(Reading::sequence))
                 .orElse(null);
+    }
+
+    private static int checkpointSectionIndex(Train train, Reading reading) {
+        int fromIndex = indexOf(train, reading.sectionFromCode());
+        if (fromIndex < 0 || fromIndex + 1 >= train.stops().size()) {
+            return -1;
+        }
+        return train.stops().get(fromIndex + 1).stationCode().equals(reading.sectionToCode())
+                ? fromIndex
+                : -1;
     }
 
     private static long freshestAge(List<Reading> readings, OffsetDateTime now) {

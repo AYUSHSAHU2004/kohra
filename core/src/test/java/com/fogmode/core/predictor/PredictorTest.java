@@ -76,6 +76,25 @@ class PredictorTest {
     }
 
     @Test
+    void checkpointReadingIsUsedAsTheTrainCurrentDelay() {
+        Train firstTrain = trip.firstLegTrain();
+        LocalDate originDate = Timetable.originDateForJunction(
+                firstTrain, trip.junctionStationCode(), trip.junctionDate());
+        Stop from = firstTrain.stops().get(0);
+        Stop to = firstTrain.stops().get(1);
+        OffsetDateTime sectionStart = Timetable.scheduledAt(firstTrain, from, originDate, true);
+        OffsetDateTime sectionEnd = Timetable.scheduledAt(firstTrain, to, originDate, false);
+        OffsetDateTime checkpointTime = sectionStart.plusNanos(
+                Duration.between(sectionStart, sectionEnd).toNanos() / 2);
+        Reading checkpoint = Reading.checkpoint(firstTrain.number(), checkpointTime, checkpointTime,
+                70.0, 2, from.stationCode(), to.stationCode(), 0.5);
+        RiskResult fromCheckpoint = predict(List.of(checkpoint), trip, now, 0.7, 129L);
+
+        assertTrue(fromCheckpoint.reason().contains("70 minutes late"));
+        assertTrue(fromCheckpoint.leg1ArrivalP10().isBefore(fromCheckpoint.leg1ArrivalP90()));
+    }
+
+    @Test
     void sameInputsAndSamplingSeedReturnSameRisk() {
         List<Reading> readings = List.of(reading(trip.firstLegTrain(), "CNB", 17.0));
 

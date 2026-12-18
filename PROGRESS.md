@@ -2,9 +2,9 @@
 
 ## Current status
 
-- Last finished phase: Phase 4 — Predictor (DONE).
-- Current phase: Phase 5 — Alerts (IN REVIEW; alert wording approval pending).
-- Next phase: Phase 6 — Accuracy test. Do not start it until Phase 5 is DONE.
+- Last finished phase: Phase 6 — Accuracy test (DONE).
+- Current phase: Phase 7 — AWS base (TODO; not started).
+- Next phase: Phase 7 — AWS base. Wait for the user's request before starting.
 
 ## How to run and test
 
@@ -29,7 +29,9 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 - 2026-12-18 — Platform change: best 5 minutes, usual 12 minutes, worst 25 minutes.
 - 2026-12-18 — Schedule day numbers and running days are interpreted relative to departure from each train's true origin. A DDU stop on day 2 means its train originated the prior calendar day.
 - 2026-12-18 — Phase 2 default demo connection: 12424 → 12306 at DDU on 2026-12-19; both trains originate Friday, 2026-12-18, so 12306's Friday-only service runs. The requested fog 0.9 targets are 60–120 minutes average delay, 150–240 minutes at the 90th percentile and 35–55% missed connections, while fog 0.0 and 0.3 stay roughly unchanged.
-- 2026-12-18 — Phase 5 alert defaults approved: warning at 60%, urgent at 85%, recovery below 35% only after a warning, at least 20 simulated minutes between non-urgent alerts, and LOW-confidence alerts wait for a second useful reading that still supports the alert tier unless under 60 minutes remain before the connection.
+- 2026-12-18 — Initial Phase 5 defaults approved: warning at 60%, urgent at 85%, recovery below 35%, at least 20 simulated minutes between non-urgent alerts, and LOW-confidence alerts wait for a second useful reading unless under 60 minutes remain before the connection.
+- 2026-12-19 — User approved the final Phase 5 settings: warn at 40%, recover below 25%, urgent at 85%, 20-minute spacing, and the existing LOW-confidence rule unchanged. User approved documenting synthetic checkpoint readings and the rule that terminal CONNECTED/MISSED email alerts require a prior warning before departure. User approved Phase 5 DONE.
+- 2026-12-19 — User approved updating only the Phase 6 scope, status and completion checks in `SPEC.md`. The user pre-approved accepting evaluation results if predictor Brier beats both baselines and all calibration groups with at least 30 journeys are within 15 percentage points; both conditions passed.
 
 ## Phase log
 
@@ -40,8 +42,8 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | 2 | Simulator | DONE | Smooth time-of-day fog curve, seeded section-delay model, hidden truth for trip and backup services, connection outcome, worsening-fog replay and CLI | `core/src/main/java/com/fogmode/core/simulator/`, `core/src/test/java/com/fogmode/core/simulator/`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 18 tests passed, 0 failures, 0 errors |
 | 3 | Patchy readings | DONE | Reading record, gap-level quality control, seed-stable MockProvider, freshness helper and side-by-side truth/feed CLI | `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/simulator/MockProvider.java`, `core/src/test/java/com/fogmode/core/simulator/MockProviderTest.java`, `README.md`, `CREDITS.md`, `SPEC.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 24 tests passed, 0 failures, 0 errors |
 | 4 | Predictor | DONE | Seeded noisy forecast, 88,000-row simulated delay history, grouped fallback sampling, 5,000-future predictor and 30-minute demo curves | `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/DelayHistoryGenerator.java`, `core/src/main/resources/history/section-delay-history.csv`, `core/src/test/java/com/fogmode/core/predictor/` | `.\mvnw.cmd test` — BUILD SUCCESS; 34 tests passed, 0 failures, 0 errors |
-| 5 | Alerts | IN REVIEW | Alert state machine, repeat-safe IDs, same-futures backup probabilities, 80% fallback recommendation, short message and five-seed history runner | `core/src/main/java/com/fogmode/core/alerts/`, `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/AlertHistoryCli.java`, `core/src/test/java/com/fogmode/core/alerts/` | `\.mvnw.cmd test` — BUILD SUCCESS; 46 tests passed, 0 failures, 0 errors |
-| 6 | Accuracy test | TODO | | | |
+| 5 | Alerts | DONE | Alert state machine at approved limits, advance-warning-only terminal emails, synthetic passing checkpoints, 10-minute 10-seed histories and threshold trade-off report | `core/src/main/java/com/fogmode/core/alerts/`, `core/src/main/java/com/fogmode/core/readings/`, `core/src/main/java/com/fogmode/core/predictor/`, `core/src/main/java/com/fogmode/core/simulator/AlertHistoryCli.java`, related tests | `.\mvnw.cmd test` — BUILD SUCCESS; 51 tests passed, 0 failures, 0 errors |
+| 6 | Accuracy test | DONE | Deterministic 1,000-journey held-out evaluation, calibration/Brier/alert/gap reports and analysis of unwarned misses | `core/src/main/java/com/fogmode/core/evaluation/`, `core/src/test/java/com/fogmode/core/evaluation/`, `evaluation/results.json`, `evaluation/RESULTS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 54 tests passed, 0 failures, 0 errors |
 | 7 | AWS base | TODO | | | |
 | 8 | Simulator on AWS | TODO | | | |
 | 9 | Predictor on AWS | TODO | | | |
@@ -139,34 +141,186 @@ These are simulator outputs from reasonable assumptions, not measured train-dela
 - Review result: both examples are sensible. The missed journey's risk becomes a definite 100% after its late DDU arrival is reported; the successful journey's risk falls to 0% after the second train's DDU update confirms enough margin. Before those updates, the estimates retain uncertainty, which matches the patchy feed.
 - Phase 4 is `DONE`: all requested checks pass and both displayed examples agree with their simulated outcomes. `SPEC.md` was not changed for Phase 4 because the prior authorization limited specification edits to Phase 3 documentation.
 
-## Phase 5 alerts and backup train — awaiting wording approval
+## Phase 5 alerts and backup train — DONE
 
-- The user approved the alert limits: warning at 60%, urgent at 85%, recovery below 35% after a warning, at least 20 simulated minutes between non-urgent alerts, and a LOW-confidence alert waits for a second useful reading that still supports the same tier unless fewer than 60 minutes remain before the scheduled connection departure.
-- `AlertPolicy` is a pure status transition and alert decision. It uses `ON_TRACK`, `AT_RISK`, `URGENT`, `MISSED` and `CONNECTED`; retains the 60%-to-35% hysteresis band; suppresses duplicate `(run,type,step)` alert IDs; applies the 20-minute spacing except to urgent alerts; and emits recovery only after a warning/urgent alert. Definite missed/connected status comes from the predictor's definite result.
+- The user approved the final alert limits on 2026-12-19: warning at 40%, urgent at 85%, recovery below 25% after a warning, at least 20 simulated minutes between non-urgent alerts, and the existing LOW-confidence confirmation rule unchanged.
+- `AlertPolicy` is a pure status transition and alert decision. It uses `ON_TRACK`, `AT_RISK`, `URGENT`, `MISSED` and `CONNECTED`; retains the 40%-to-25% hysteresis band; suppresses duplicate `(run,type,step)` alert IDs; applies the 20-minute spacing except to urgent alerts; and emits recovery only after a warning/urgent alert. Definite missed/connected status comes from the predictor's definite result. A final MISSED/CONNECTED email requires a WARNING/URGENT alert created before the connecting train's reported/estimated departure; otherwise the terminal state remains available in-app without a terminal email.
 - A low-confidence warning/urgent decision requires at least two distinct useful train/station observation events and the current risk must still meet that alert tier. The wait is waived when the scheduled connecting departure is less than 60 minutes away.
 - `Predictor.assess` uses one Monte Carlo draw per future for both connection trains and reuses that same future's first-train arrival and transfer draw for every backup catch estimate. It lists eligible backup trains in timetable order, respecting origin running days. `BackupRecommendation` picks the first service with at least an 80% catch chance; otherwise it picks the highest chance and flags it as uncertain. An empty list is handled without inventing a service.
 - Alert messages give connection miss risk and reason, a selected backup's number/name/scheduled and expected departure/catch chance (or clearly state no later backup), reading age, and always append `Seat availability not checked. Simulated data.`
-- Full five-seed output command: `java -cp core\target\classes com.fogmode.core.simulator.AlertHistoryCli` (fog 0.7, gap 0.6, checks each 30 simulated minutes). Output from the current implementation:
+- `Reading` now labels synthetic non-stop readings as `CHECKPOINT`, records the real adjacent timetable station codes and section progress, and does not invent a station name. `MockProvider` interpolates checkpoint event times and delay about every 50 km, then applies the same seeded missing, late, repeated and rounded-feed behavior as station readings. The predictor starts from the latest checkpoint and simulates only the remaining fraction of that section plus later sections. The side-by-side simulator CLI identifies checkpoint rows explicitly.
+- Review command: `java -cp core\target\classes com.fogmode.core.simulator.AlertHistoryCli` (fog 0.7, gap 0.6, 10-minute checks). It reruns the original five seeds `42, 123, 511, 3000, 3005` plus `117, 218, 404, 505, 808`; full output is regenerated by the command. For seeds 42 and 3005 it prints every risk sample from 20:00 IST through 60 minutes after the actual second-train departure.
 
-```text
-Seed 42 | simulated outcome: MISSED
-  19 03:00 | WARNING | Connection at risk: 60% chance of missing train 12306. Last update is 220 minutes old and train 12424 was 10 minutes late. Backup: 12394 Sampoorna Kranti Express from DDU at 03:25 IST (expected 04:42; catch chance 87%). Latest data is 87 minutes old. Seat availability not checked. Simulated data.
+### Baseline ten-run outcomes using the original 60% warning threshold
 
-Seed 123 | simulated outcome: CONNECTED
-  19 02:00 | CONNECTED | Connection confirmed: 0% chance of missing train 12306. Both junction events have been reported; the result uses the usual platform-change time. Backup: 12310 Rajendra Nagar Tejas Rajdhani from DDU at 02:00 IST (expected 02:20; catch chance 100%). Latest data is 19 minutes old. Seat availability not checked. Simulated data.
+| Seed | Result | Actual 12306 DDU departure | Warning before departure |
+| ---: | --- | --- | --- |
+| 42 | MISSED | Dec 19 01:40 | None; warning at 02:00 (20 min after departure) |
+| 123 | CONNECTED | Dec 19 01:47 | None; no terminal email sent |
+| 511 | CONNECTED | Dec 19 01:49 | None |
+| 3000 | CONNECTED | Dec 19 02:02 | None |
+| 3005 | MISSED | Dec 19 01:55 | None; urgent warning at 02:00 (4 min after departure) |
+| 117 | CONNECTED | Dec 19 01:40 | None |
+| 218 | CONNECTED | Dec 19 03:21 | None |
+| 404 | CONNECTED | Dec 19 01:40 | None |
+| 505 | CONNECTED | Dec 19 02:18 | None |
+| 808 | MISSED | Dec 19 01:40 | None; no warning was sent |
 
-Seed 511 | simulated outcome: CONNECTED
-  No alerts sent.
+With the original 60% limit, 0/3 missed journeys were warned at least 30 minutes before departure; none had any advance warning. Seeds 42 and 3005 received warnings after departure; seed 808 did not cross the threshold. Seven connected runs received no warning or terminal email.
 
-Seed 3000 | simulated outcome: CONNECTED
-  No alerts sent.
+### Final ten-run histories using the approved 40% warning threshold
 
-Seed 3005 | simulated outcome: MISSED
-  19 03:00 | MISSED | Connection missed: 100% chance of missing train 12306. Both junction events have been reported; the result uses the usual platform-change time. Backup: 12394 Sampoorna Kranti Express from DDU at 03:25 IST (expected 03:45; catch chance 100%). Latest data is 23 minutes old. Seat availability not checked. Simulated data.
-```
+| Seed | Result | Actual 12306 DDU departure | Advance warning |
+| ---: | --- | --- | --- |
+| 42 | MISSED | Dec 19 01:40 | 340 min before (warning at Dec 18 20:00) |
+| 123 | CONNECTED | Dec 19 01:47 | None |
+| 511 | CONNECTED | Dec 19 01:49 | None |
+| 3000 | CONNECTED | Dec 19 02:02 | None |
+| 3005 | MISSED | Dec 19 01:55 | None; urgent warning 4 min after departure |
+| 117 | CONNECTED | Dec 19 01:40 | None |
+| 218 | CONNECTED | Dec 19 03:21 | None |
+| 404 | CONNECTED | Dec 19 01:40 | None |
+| 505 | CONNECTED | Dec 19 02:18 | None |
+| 808 | MISSED | Dec 19 01:40 | 190 min before (warning at Dec 18 22:30) |
 
-- Tests cover 55–65% risk bouncing (one warning), urgent cooldown bypass, 20-minute non-urgent spacing, recovery only after warning, LOW-confidence confirmation and short-time bypass, duplicate IDs, required message fields/caveats, no available backup, ordered/fallback backup selection, deterministic shared-future catch risks and empty backup schedules. Full `\.mvnw.cmd test` result: `BUILD SUCCESS`; 46 tests passed, 0 failures, 0 errors across the Maven reactor. No new library was added; `CREDITS.md` and `README.md` are updated.
-- The approved thresholds are recorded above. Phase 5 remains `IN REVIEW` until the user approves the displayed alert wording. `SPEC.md` was not changed because `AGENTS.md` requires approval before spec edits.
+Under the approved 40% limit, 2/3 missed journeys in this sample received warnings at least 30 minutes before 12306 left, and none of the seven connected runs received an email alert. Seed 123's final CONNECTED result remained app-only because it had no earlier warning.
+
+The emitted alert history under the approved settings was:
+
+- Seed 42: 20:00 WARNING at 46% risk, then 02:20 URGENT at 100%. Its first warning was 340 minutes before departure.
+- Seed 3005: 02:00 URGENT at 91%, four minutes after departure; no advance warning was sent.
+- Seed 808: 22:30 WARNING at 45% risk, 190 minutes before departure.
+- Seeds 123, 511, 3000, 117, 218, 404 and 505: no email alerts. There were no final CONNECTED emails without a prior warning.
+
+### Ten-minute risk timeline: seed 42
+
+Actual 12306 departure: Dec 19 01:40 IST. First 60%+ estimate was Dec 19 02:00 (80.8%, MEDIUM confidence, freshest reading 27 minutes old), 20 minutes after departure.
+
+| Simulated time (IST) | Risk | Confidence | Last useful reading age |
+| --- | ---: | --- | ---: |
+| Dec 18 20:00 | 46.4% | HIGH | 18 min |
+| Dec 18 20:10 | 46.1% | HIGH | 28 min |
+| Dec 18 20:20 | 45.0% | HIGH | 38 min |
+| Dec 18 20:30 | 44.7% | HIGH | 48 min |
+| Dec 18 20:40 | 45.9% | MEDIUM | 58 min |
+| Dec 18 20:50 | 45.8% | MEDIUM | 68 min |
+| Dec 18 21:00 | 44.7% | MEDIUM | 78 min |
+| Dec 18 21:10 | 44.3% | MEDIUM | 88 min |
+| Dec 18 21:20 | 46.4% | MEDIUM | 46 min |
+| Dec 18 21:30 | 40.8% | HIGH | 7 min |
+| Dec 18 21:40 | 44.0% | HIGH | 9 min |
+| Dec 18 21:50 | 44.2% | HIGH | 19 min |
+| Dec 18 22:00 | 43.7% | HIGH | 6 min |
+| Dec 18 22:10 | 43.5% | HIGH | 16 min |
+| Dec 18 22:20 | 42.9% | HIGH | 26 min |
+| Dec 18 22:30 | 43.0% | HIGH | 36 min |
+| Dec 18 22:40 | 34.2% | HIGH | 26 min |
+| Dec 18 22:50 | 36.2% | HIGH | 36 min |
+| Dec 18 23:00 | 35.0% | MEDIUM | 46 min |
+| Dec 18 23:10 | 34.8% | MEDIUM | 56 min |
+| Dec 18 23:20 | 35.3% | MEDIUM | 66 min |
+| Dec 18 23:30 | 35.2% | MEDIUM | 76 min |
+| Dec 18 23:40 | 34.3% | MEDIUM | 86 min |
+| Dec 18 23:50 | 53.8% | HIGH | 8 min |
+| Dec 19 00:00 | 53.4% | HIGH | 18 min |
+| Dec 19 00:10 | 54.2% | HIGH | 28 min |
+| Dec 19 00:20 | 54.2% | HIGH | 38 min |
+| Dec 19 00:30 | 55.4% | HIGH | 48 min |
+| Dec 19 00:40 | 53.8% | MEDIUM | 58 min |
+| Dec 19 00:50 | 54.1% | MEDIUM | 68 min |
+| Dec 19 01:00 | 53.7% | MEDIUM | 78 min |
+| Dec 19 01:10 | 53.7% | MEDIUM | 88 min |
+| Dec 19 01:20 | 52.5% | MEDIUM | 98 min |
+| Dec 19 01:30 | 53.5% | MEDIUM | 108 min |
+| Dec 19 01:40 | 54.1% | MEDIUM | 118 min |
+| Dec 19 01:50 | 53.9% | MEDIUM | 128 min |
+| Dec 19 02:00 | 80.8% | MEDIUM | 27 min |
+| Dec 19 02:10 | 81.0% | MEDIUM | 37 min |
+| Dec 19 02:20 | 100.0% | HIGH | 38 min |
+| Dec 19 02:30 | 100.0% | HIGH | 3 min |
+| Dec 19 02:40 | 100.0% | HIGH | 13 min |
+
+Before departure, risk stayed below 60% (peaking at 55.4%). A fresh checkpoint or station report moved the estimate above 60% only after 12306 had left. Checkpoint readings reduced the stale-feed gap; they did not predict the later sharp change early enough in this run.
+
+### Ten-minute risk timeline: seed 3005
+
+Actual 12306 departure: Dec 19 01:55 IST. First 60%+ estimate was Dec 19 02:00 (90.8%, HIGH confidence, freshest reading 14 minutes old), 5 minutes after departure; the emitted urgent alert says 4 minutes after because it was created at the step's exact simulated timestamp.
+
+| Simulated time (IST) | Risk | Confidence | Last useful reading age |
+| --- | ---: | --- | ---: |
+| Dec 18 20:00 | 27.8% | MEDIUM | 31 min |
+| Dec 18 20:10 | 28.7% | HIGH | 5 min |
+| Dec 18 20:20 | 28.1% | HIGH | 15 min |
+| Dec 18 20:30 | 28.5% | HIGH | 25 min |
+| Dec 18 20:40 | 29.0% | HIGH | 3 min |
+| Dec 18 20:50 | 27.8% | HIGH | 13 min |
+| Dec 18 21:00 | 27.3% | HIGH | 23 min |
+| Dec 18 21:10 | 27.8% | MEDIUM | 33 min |
+| Dec 18 21:20 | 28.3% | MEDIUM | 43 min |
+| Dec 18 21:30 | 29.0% | MEDIUM | 53 min |
+| Dec 18 21:40 | 27.2% | MEDIUM | 63 min |
+| Dec 18 21:50 | 28.2% | MEDIUM | 73 min |
+| Dec 18 22:00 | 28.0% | MEDIUM | 83 min |
+| Dec 18 22:10 | 28.7% | MEDIUM | 29 min |
+| Dec 18 22:20 | 30.8% | MEDIUM | 39 min |
+| Dec 18 22:30 | 30.1% | MEDIUM | 49 min |
+| Dec 18 22:40 | 34.4% | HIGH | 23 min |
+| Dec 18 22:50 | 35.1% | MEDIUM | 33 min |
+| Dec 18 23:00 | 30.9% | HIGH | 12 min |
+| Dec 18 23:10 | 32.0% | HIGH | 22 min |
+| Dec 18 23:20 | 30.6% | MEDIUM | 32 min |
+| Dec 18 23:30 | 31.5% | HIGH | 12 min |
+| Dec 18 23:40 | 32.1% | HIGH | 22 min |
+| Dec 18 23:50 | 31.9% | MEDIUM | 32 min |
+| Dec 19 00:00 | 31.7% | MEDIUM | 42 min |
+| Dec 19 00:10 | 32.7% | MEDIUM | 52 min |
+| Dec 19 00:20 | 30.7% | MEDIUM | 62 min |
+| Dec 19 00:30 | 31.8% | MEDIUM | 72 min |
+| Dec 19 00:40 | 35.1% | MEDIUM | 4 min |
+| Dec 19 00:50 | 34.6% | MEDIUM | 14 min |
+| Dec 19 01:00 | 34.7% | MEDIUM | 24 min |
+| Dec 19 01:10 | 33.1% | MEDIUM | 34 min |
+| Dec 19 01:20 | 34.4% | MEDIUM | 44 min |
+| Dec 19 01:30 | 34.0% | MEDIUM | 54 min |
+| Dec 19 01:40 | 32.4% | MEDIUM | 22 min |
+| Dec 19 01:50 | 33.0% | LOW | 32 min |
+| Dec 19 02:00 | 90.8% | HIGH | 14 min |
+| Dec 19 02:10 | 89.2% | HIGH | 24 min |
+| Dec 19 02:20 | 100.0% | HIGH | 31 min |
+| Dec 19 02:30 | 100.0% | HIGH | 41 min |
+| Dec 19 02:40 | 100.0% | HIGH | 27 min |
+| Dec 19 02:50 | 100.0% | MEDIUM | 37 min |
+
+Risk stayed below 36% before the actual departure and fell to 33.0% at 01:50, so neither the original 60% threshold nor the low-confidence bypass produced an advance warning. The next report made risk jump to 90.8% after 12306 had left.
+
+### Threshold trade-off and approved setting
+
+The CLI makes a hypothetical first-warning comparison on the same 10-minute risk snapshots; these are not changed policy results. LOW-confidence snapshots count only if two useful readings are present or the scheduled departure is under 60 minutes away.
+
+| Hypothetical warning threshold | Missed runs warned >=30 min early | Missed runs warned <30 min early | Connected runs that would warn |
+| ---: | ---: | ---: | ---: |
+| 60% (original) | 0/3 | 0/3 | 0/7 |
+| 50% | 1/3 | 0/3 | 0/7 |
+| 40% (approved/current) | 2/3 | 0/3 | 0/7 |
+| 30% | 3/3 | 0/3 | 7/7 |
+
+The user approved 40% warning and 25% recovery. In this ten-seed sample this catches 2/3 misses at least 30 minutes early without warnings on the seven successful runs; 30% catches all three misses but warns on all seven successful runs. Urgent remains 85%, spacing remains 20 minutes, and the LOW-confidence confirmation rule is unchanged.
+
+- Tests cover approved threshold boundaries, risk hysteresis, urgent cooldown bypass, non-urgent spacing, recovery only after a warning, LOW-confidence confirmation and short-time bypass, duplicate IDs, no-backup behavior, backup selection, terminal email suppression without a prior pre-departure warning, checkpoint update gaps/repeats/lateness, and checkpoint predictor use. Final full test result: `.\mvnw.cmd test` — `BUILD SUCCESS`; 51 tests passed, 0 failures, 0 errors across the full Maven reactor. No new library was added.
+- Phase 5 is `DONE`. The user approved the limits, checkpoint documentation, terminal-email rule and Phase 5 completion. `SPEC.md`, `README.md`, `CREDITS.md` and this progress record are updated.
+
+## Phase 6 accuracy evaluation
+
+- Test journeys: seeds 100001–101000 (1,000 journeys), evenly cycling ten fog values from 0.0–0.9 and six data-gap values from 0.0–1.0. Predictions were made 60 minutes before scheduled DDU arrival; training history uses seeds 1–2000 only.
+- Outputs: `evaluation/results.json` and `evaluation/RESULTS.md`. They state the exact repeat command and that this is accuracy on simulated data only, with training history and test truth from the same simulator.
+- Overall Brier: predictor 0.100585; last-delay baseline 0.129000; training-average baseline 0.131764. Training average miss rate: 16.6%.
+- Calibration: every risk bin with at least 30 journeys is within 15 percentage points; the largest such gap is 9.5 points in the 30–40% bin.
+- Data-gap Brier: LOW 0.091375 (340), MEDIUM 0.103112 (340), HIGH 0.107685 (320).
+- Alerts at the single prediction checkpoint: 156 misses; 66 (42.3%) warned before departure; median warning lead 91 minutes; 47/113 warnings (41.6%) were false alarms.
+- Of 90 missed journeys without an advance warning, checkpoint risk was below 25% for 32 and 25% to below 40% for 58. None were at least 40% and held by the LOW-confidence rule. The report states lower alert limits catch more misses but cause more false alarms.
+- The predictor Brier beat both baselines and all sufficiently populated calibration bins passed the 15-point check. The user pre-approved acceptance under these conditions; no predictor tuning was performed.
+- Reproducibility: two consecutive evaluation runs had identical hashes: JSON `720B37D319FA757955FA1B767B36F1764EFC2EDD653E2FC523382943D3AE6AB6`; Markdown `F89B11A1F5D88894C785E1320FAD7C80DB0B9C4CE8DF864FA8C9ACD0480F9F27`.
+- Final full Maven suite: `BUILD SUCCESS`; 54 tests passed, 0 failures, 0 errors.
 
 ## Known problems
 

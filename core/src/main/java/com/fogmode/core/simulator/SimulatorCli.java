@@ -6,6 +6,7 @@ import com.fogmode.core.Train;
 import com.fogmode.core.Trip;
 import com.fogmode.core.readings.DataQuality;
 import com.fogmode.core.readings.Reading;
+import com.fogmode.core.readings.ReadingType;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -98,21 +99,22 @@ public final class SimulatorCli {
         System.out.println("Train | Station | Truth event | Truth delay | Reading observedAt | reportedAt | delay | seq | status");
         int truthEvents = 0;
         int missing = 0;
-        int late = 0;
-        int repeated = 0;
+        int late = (int) readings.stream().filter(reading -> reading.reportedAt().isAfter(reading.observedAt())).count();
+        int repeated = (int) readings.stream().filter(reading ->
+                reading.sequence() > firstSequenceByObservation.get(observationIdentity(reading))).count();
         for (SimulatedTrain train : run.trains().values()) {
             for (int index = 0; index < train.stops().size(); index++) {
                 TruthStop stop = train.stops().get(index);
                 EventTimes event = eventTimes(stop);
-                int expectedSequence = index + 1;
                 truthEvents++;
                 List<Reading> atStation = readings.stream()
                         .filter(reading -> reading.trainNumber().equals(train.trainNumber()))
+                        .filter(reading -> reading.type() == ReadingType.STATION)
                         .filter(reading -> reading.stationCode().equals(stop.stationCode()))
                         .sorted(Comparator.comparingInt(Reading::sequence))
                         .toList();
                 boolean currentUpdateSeen = atStation.stream().anyMatch(reading ->
-                        reading.sequence() == expectedSequence && reading.observedAt().equals(event.observedAt()));
+                        reading.observedAt().equals(event.observedAt()));
                 if (!currentUpdateSeen) {
                     missing++;
                 }
@@ -123,12 +125,6 @@ public final class SimulatorCli {
                         String identity = observationIdentity(reading);
                         boolean isRepeat = reading.sequence() > firstSequenceByObservation.get(identity);
                         boolean isLate = reading.reportedAt().isAfter(reading.observedAt());
-                        if (isRepeat) {
-                            repeated++;
-                        }
-                        if (isLate) {
-                            late++;
-                        }
                         String status = isRepeat ? (isLate ? "REPEAT + LATE" : "REPEAT")
                                 : (isLate ? "LATE" : "CURRENT");
                         if (!currentUpdateSeen) {
@@ -139,9 +135,21 @@ public final class SimulatorCli {
                 }
             }
         }
-        System.out.printf("Summary: %d truth station events, %d visible readings, %d missing current updates, "
+        for (Reading reading : readings.stream().filter(value -> value.type() == ReadingType.CHECKPOINT).toList()) {
+            String identity = observationIdentity(reading);
+            boolean isRepeat = reading.sequence() > firstSequenceByObservation.get(identity);
+            boolean isLate = reading.reportedAt().isAfter(reading.observedAt());
+            String status = isRepeat ? (isLate ? "REPEAT + LATE" : "REPEAT")
+                    : (isLate ? "LATE" : "CURRENT");
+            System.out.printf(Locale.ROOT, "%s | CHECKPOINT %s-%s %.0f%% | - | - | %s | %s | %.1f | %d | %s%n",
+                    reading.trainNumber(), reading.sectionFromCode(), reading.sectionToCode(),
+                    reading.sectionProgress() * 100.0, format(reading.observedAt()),
+                    format(reading.reportedAt()), reading.delayMinutes(), reading.sequence(), status);
+        }
+        long checkpointCount = readings.stream().filter(reading -> reading.type() == ReadingType.CHECKPOINT).count();
+        System.out.printf("Summary: %d truth station events, %d visible readings (%d checkpoints), %d missing current updates, "
                         + "%d late reports, %d repeated old reports.%n",
-                truthEvents, readings.size(), missing, late, repeated);
+                truthEvents, readings.size(), checkpointCount, missing, late, repeated);
         ConnectionOutcome outcome = run.outcome();
         System.out.printf(Locale.ROOT, "Connection: %s; platform change %.1f min; margin %+.1f min%n",
                 outcome.madeConnection() ? "made" : "missed", outcome.actualPlatformChangeMinutes(), outcome.marginMinutes());
@@ -168,8 +176,9 @@ public final class SimulatorCli {
     }
 
     private static String observationIdentity(Reading reading) {
-        return reading.trainNumber() + "|" + reading.stationCode() + "|" + reading.observedAt()
-                + "|" + reading.delayMinutes();
+        return reading.trainNumber() + "|" + reading.type() + "|" + reading.stationCode() + "|"
+                + reading.sectionFromCode() + "|" + reading.sectionToCode() + "|"
+                + reading.sectionProgress() + "|" + reading.observedAt() + "|" + reading.delayMinutes();
     }
 
     private record EventTimes(OffsetDateTime observedAt, double delayMinutes) {

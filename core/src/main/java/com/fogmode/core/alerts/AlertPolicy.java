@@ -12,9 +12,9 @@ import java.util.Optional;
 
 /** Pure status and alert decision logic; all state arrives as method arguments. */
 public final class AlertPolicy {
-    public static final double WARNING_THRESHOLD = 0.60;
+    public static final double WARNING_THRESHOLD = 0.40;
     public static final double URGENT_THRESHOLD = 0.85;
-    public static final double RECOVERY_THRESHOLD = 0.35;
+    public static final double RECOVERY_THRESHOLD = 0.25;
     public static final int MINIMUM_ALERT_GAP_MINUTES = 20;
     public static final int LOW_CONFIDENCE_CONFIRMATION_MINUTES = 60;
 
@@ -85,10 +85,12 @@ public final class AlertPolicy {
 
     private static Optional<AlertType> alertType(
             AlertStatus previous, AlertStatus next, List<Alert> history, RiskResult risk) {
-        if (next == AlertStatus.MISSED && !hasActiveType(history, AlertType.MISSED)) {
+        if (next == AlertStatus.MISSED && hasWarningBefore(history, risk.expectedLeg2Departure())
+                && !hasActiveType(history, AlertType.MISSED)) {
             return Optional.of(AlertType.MISSED);
         }
-        if (next == AlertStatus.CONNECTED && !hasActiveType(history, AlertType.CONNECTED)) {
+        if (next == AlertStatus.CONNECTED && hasWarningBefore(history, risk.expectedLeg2Departure())
+                && !hasActiveType(history, AlertType.CONNECTED)) {
             return Optional.of(AlertType.CONNECTED);
         }
         if (next == AlertStatus.URGENT && !hasActiveType(history, AlertType.URGENT)) {
@@ -128,6 +130,12 @@ public final class AlertPolicy {
 
     private static boolean hasActiveType(List<Alert> history, AlertType type) {
         return activeAlerts(history).stream().anyMatch(alert -> alert.type() == type);
+    }
+
+    private static boolean hasWarningBefore(List<Alert> history, java.time.OffsetDateTime departure) {
+        return history.stream()
+                .filter(alert -> alert.type() == AlertType.WARNING || alert.type() == AlertType.URGENT)
+                .anyMatch(alert -> alert.createdAt().isBefore(departure));
     }
 
     private static List<Alert> activeAlerts(List<Alert> history) {

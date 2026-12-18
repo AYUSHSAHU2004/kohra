@@ -4,7 +4,7 @@
 
 Fog Mode is a winter travel app that estimates whether a student traveling home on two trains may miss the second train when the first is late in winter fog. It should warn early enough to act and name the next train the student could realistically catch.
 
-Phases 1, 2 and 3 are complete. The project has a small, validated timetable, deterministic simulator and patchy passenger-visible readings around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 4, Predictor, is next and remains out of scope until requested.
+Phases 1 through 6 are complete. The project has a small, validated timetable, deterministic simulator, patchy passenger-visible readings, predictor, alert/backup-train decisions and a held-out simulated accuracy evaluation around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 7, AWS base, is next and remains out of scope until requested.
 
 ## Hackathon context and decisions
 
@@ -47,7 +47,7 @@ A student travels home on two trains in winter fog. The direct train was waitlis
 
 ## Train data provider
 
-Define a `TrainDataProvider` interface and use `MockProvider` initially. A provider returns only `Reading` records for requested trains with `reportedAt` no later than the supplied simulated time. A reading contains train number, station code, observed time, reported time, delay minutes and sequence; it contains no truth about future events. `DataQuality` has one 0.0–1.0 gap level that controls missing updates, reporting delay, repeats of earlier readings and delay rounding. At gap 0 every station update is immediate; from gap 0.5 upward reported delays use nearest-five-minute precision. Repeated readings retain the original `observedAt`, so freshness is calculated from observation time rather than report time. The deterministic `MockProvider` is the only readings adapter that consumes `TruthRun`; the predictor receives only the provider interface and readings. A `RailRadarProvider` may come later and is out of scope for now.
+Define a `TrainDataProvider` interface and use `MockProvider` initially. A provider returns only `Reading` records for requested trains with `reportedAt` no later than the supplied simulated time. A station reading contains train number, station code, observed time, reported time, delay minutes and sequence. A synthetic passing checkpoint uses the literal label `CHECKPOINT` instead of an invented station name and records its adjacent timetable station codes and progress through that section; checkpoints are placed about every 50 km along a section. Readings contain no truth about future events. `DataQuality` has one 0.0–1.0 gap level that controls missing station/checkpoint updates, reporting delay, repeats of earlier readings and delay rounding. At gap 0 every station and checkpoint update is immediate; from gap 0.5 upward reported delays use nearest-five-minute precision. Repeated readings retain the original `observedAt`, so freshness is calculated from observation time rather than report time. The deterministic `MockProvider` is the only readings adapter that consumes `TruthRun`; the predictor receives only the provider interface and readings. A `RailRadarProvider` may come later and is out of scope for now.
 
 ## AWS flow
 
@@ -114,9 +114,27 @@ Spring, Cognito, Amplify, EC2, RDS, Step Functions, any LLM, or any paid API.
 
 ## Phase 3: Patchy readings — Done when
 
-- `Reading` has only train number, station code, observed time, reported time, delay minutes and sequence; reports cannot precede observations.
-- A single gap level controls missing station updates, late reports, repeated old reports and rounding. Gap 0 returns every station update; gap 0.5 and above rounds every reported delay to the nearest five minutes.
+- `Reading` records the train, point type/location, observed time, reported time, delay and sequence; checkpoint metadata identifies adjacent real stations and section progress, and reports cannot precede observations.
+- A single gap level controls missing station and checkpoint updates, late reports, repeated old reports and rounding. Gap 0 returns every station and checkpoint update; gap 0.5 and above rounds every reported delay to the nearest five minutes.
 - `TrainDataProvider` returns readings only for requested trains and only when their report time is no later than the supplied simulated time. Seeded `MockProvider` uses simulator truth internally without exposing future truth in its readings.
 - The freshness helper calculates age from the latest useful `observedAt`; repeated old reports do not refresh it.
 - Tests cover early visibility, seed repeatability, decreasing/older feeds at higher gap, repeats, gap-0 completeness and rounding. The CLI shows truth and feed rows side by side for fog 0.7 and gap 0.6.
 - `PROGRESS.md` marks Phase 3 `DONE` and records passing full Maven tests.
+
+## Phase 5: Alerts — Done when
+
+- `AlertPolicy` returns the next status and optional alert using the approved thresholds: warn at 40% miss risk, urgent at 85%, and send a recovery message below 25% only after a warning. Keep at least 20 simulated minutes between non-urgent alerts; urgent alerts bypass the gap. LOW-confidence alerts wait for a second useful reading that still supports the alert tier unless fewer than 60 minutes remain before the connection.
+- Statuses are `ON_TRACK`, `AT_RISK`, `URGENT`, `MISSED` and `CONNECTED`. Alert IDs are stable for the same run/type/step. Final `MISSED` or `CONNECTED` email results are sent only if a warning was sent before the connecting train's departure; otherwise the final result is shown in the app only.
+- Alerts state the risk, reason, backup train number/name/time, data age, and the caveats `Seat availability not checked` and `Simulated data`.
+- Backup trains are checked in timetable order with the same simulated futures used for the connection. Recommend the first with at least an 80% catch chance; if none qualifies, recommend the best one as uncertain. Handle no remaining backup trains clearly.
+- Tests cover alert hysteresis, cooldown, recovery, LOW-confidence confirmation, duplicate IDs, terminal-email gating and backup selection. Ten-seed histories are checked at 10-minute intervals, including advance-warning lead time for missed journeys.
+- `PROGRESS.md` marks Phase 5 `DONE` and records passing full Maven tests.
+
+## Phase 6: Accuracy test — DONE; Done when
+
+- On the laptop, run 1,000 held-out journeys with test seeds 100001–101000 at mixed fog and data-gap levels. The predictor does not receive the test seed or hidden truth.
+- Record each prediction 60 minutes before the first train's scheduled DDU arrival and compare it with the simulated outcome.
+- Save calibration bins, predictor and two baseline Brier scores, alert metrics and Brier scores by data-gap band in `evaluation/results.json` and readable `evaluation/RESULTS.md`, with the exact repeat command.
+- State that accuracy is on simulated data only and the history and test use the same simulator. Do not tune against the test range.
+- The repeat command produces identical results twice in a row, and results are accepted when the predictor beats both baselines and every calibration group with at least 30 journeys is within 15 percentage points. The user pre-approved acceptance when both checks pass.
+- `PROGRESS.md` marks Phase 6 `DONE` and records the passing full Maven test run.

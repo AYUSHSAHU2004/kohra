@@ -20,6 +20,14 @@ class AlertPolicyTest {
     private final AlertPolicy policy = new AlertPolicy();
 
     @Test
+    void approvedThresholdsAreConfigured() {
+        assertEquals(0.40, AlertPolicy.WARNING_THRESHOLD);
+        assertEquals(0.85, AlertPolicy.URGENT_THRESHOLD);
+        assertEquals(0.25, AlertPolicy.RECOVERY_THRESHOLD);
+        assertEquals(20, AlertPolicy.MINIMUM_ALERT_GAP_MINUTES);
+    }
+
+    @Test
     void riskBouncingBetweenFiftyFiveAndSixtyFiveEmitsOneWarning() {
         AlertStatus status = AlertStatus.ON_TRACK;
         List<Alert> history = new java.util.ArrayList<>();
@@ -37,6 +45,24 @@ class AlertPolicyTest {
         }
         assertEquals(1, alerts);
         assertEquals(AlertStatus.AT_RISK, status);
+    }
+
+    @Test
+    void warningStartsAtFortyPercentAndRecoveryRequiresBelowTwentyFive() {
+        AlertDecision belowWarning = policy.evaluate(AlertStatus.ON_TRACK, List.of(),
+                risk(0.39, Confidence.HIGH, 3, false), context(BASE, 1, 180));
+        AlertDecision atWarning = policy.evaluate(AlertStatus.ON_TRACK, List.of(),
+                risk(0.40, Confidence.HIGH, 3, false), context(BASE, 2, 180));
+        Alert warning = atWarning.alert().orElseThrow();
+        AlertDecision atRecovery = policy.evaluate(AlertStatus.AT_RISK, List.of(warning),
+                risk(0.25, Confidence.HIGH, 3, false), context(BASE.plusMinutes(21), 3, 180));
+        AlertDecision belowRecovery = policy.evaluate(AlertStatus.AT_RISK, List.of(warning),
+                risk(0.24, Confidence.HIGH, 3, false), context(BASE.plusMinutes(21), 4, 180));
+
+        assertTrue(belowWarning.alert().isEmpty());
+        assertEquals(AlertType.WARNING, warning.type());
+        assertTrue(atRecovery.alert().isEmpty(), "25% is not below the recovery threshold");
+        assertEquals(AlertType.RECOVERY, belowRecovery.alert().orElseThrow().type());
     }
 
     @Test
@@ -89,7 +115,7 @@ class AlertPolicyTest {
         assertEquals(AlertType.WARNING, shortTime.alert().orElseThrow().type());
 
         AlertDecision disagrees = policy.evaluate(AlertStatus.AT_RISK, List.of(),
-                risk(0.55, Confidence.LOW, 2, false), context(BASE.plusMinutes(3), 4, 90));
+                risk(0.39, Confidence.LOW, 2, false), context(BASE.plusMinutes(3), 4, 90));
         assertTrue(disagrees.alert().isEmpty(), "second update below warning risk should not confirm it");
     }
 
@@ -156,11 +182,28 @@ class AlertPolicyTest {
                 risk(1.0, Confidence.HIGH, 4, true), context(BASE, 1, 0));
         AlertDecision connected = policy.evaluate(AlertStatus.ON_TRACK, List.of(),
                 risk(0.0, Confidence.HIGH, 4, true), context(BASE, 2, 0));
+        Alert warning = alert(AlertType.WARNING, AlertStatus.AT_RISK, 0, BASE.minusHours(1));
+        AlertDecision missedAfterWarning = policy.evaluate(AlertStatus.AT_RISK, List.of(warning),
+                risk(1.0, Confidence.HIGH, 4, true), context(BASE, 3, 0));
+        AlertDecision connectedAfterWarning = policy.evaluate(AlertStatus.AT_RISK, List.of(warning),
+                risk(0.0, Confidence.HIGH, 4, true), context(BASE, 4, 0));
 
         assertEquals(AlertStatus.MISSED, missed.status());
-        assertEquals(AlertType.MISSED, missed.alert().orElseThrow().type());
+        assertTrue(missed.alert().isEmpty(), "missed result should remain app-only without an earlier warning");
         assertEquals(AlertStatus.CONNECTED, connected.status());
-        assertEquals(AlertType.CONNECTED, connected.alert().orElseThrow().type());
+        assertTrue(connected.alert().isEmpty(), "connected result should remain app-only without an earlier warning");
+        assertEquals(AlertType.MISSED, missedAfterWarning.alert().orElseThrow().type());
+        assertEquals(AlertType.CONNECTED, connectedAfterWarning.alert().orElseThrow().type());
+    }
+
+    @Test
+    void terminalEmailRequiresWarningBeforeTheConnectingTrainDeparture() {
+        Alert warningAfterDeparture = alert(AlertType.WARNING, AlertStatus.AT_RISK, 0, BASE.plusHours(3));
+        AlertDecision missed = policy.evaluate(AlertStatus.AT_RISK, List.of(warningAfterDeparture),
+                risk(1.0, Confidence.HIGH, 4, true), context(BASE.plusHours(4), 1, 0));
+
+        assertEquals(AlertStatus.MISSED, missed.status());
+        assertTrue(missed.alert().isEmpty());
     }
 
     private static AlertContext context(OffsetDateTime now, int step, int minutesToDeparture) {
