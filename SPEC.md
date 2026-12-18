@@ -4,7 +4,7 @@
 
 Fog Mode is a winter travel app that estimates whether a student traveling home on two trains may miss the second train when the first is late in winter fog. It should warn early enough to act and name the next train the student could realistically catch.
 
-This is Phase 0, Setup. It creates the project skeleton and handoff files only; no product features are being built yet.
+Phase 1, Train data, is complete. The project has a small, validated timetable around DDU for New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). Phase 2 is next and remains out of scope until requested.
 
 ## Hackathon context and decisions
 
@@ -17,12 +17,16 @@ This is Phase 0, Setup. It creates the project skeleton and handoff files only; 
 
 ## Problem
 
-A student travels home on two trains in winter fog. The first may run late and the student may miss the second. Fog Mode shows the chance of missing it, warns early enough to act and names the next train they could realistically catch.
+A student travels home on two trains in winter fog. The direct train was waitlisted, so the passenger is using a split journey: New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). The first train may run late and the passenger may miss the second. Fog Mode shows the chance of missing it, warns early enough to act and names the next train they could realistically catch.
 
 ## Data and truth boundaries
 
 - Use real train numbers, stations and scheduled times.
 - Delays, fog readings and other simulated conditions are simulated. The app, README, demo video and writeup must all say so.
+- Timetables are taken from public sources as of 2026-12-18 and may differ from current NTES. All delays are simulated.
+- The Phase 1 data contains three NDLS-to-DDU arrival options and five DDU-to-PNBE departure options. Each train stores its source links, checked-on date, origin running days, station codes, scheduled arrival/departure, stop day number and cumulative distance. Stops cover the selected route segment from the train's true origin through DDU or PNBE.
+- A train's running day is the weekday it departs its true origin. For a passenger's DDU calendar date, derive each train's own origin date from the DDU stop day number before checking its running days. Train schedules use India Standard Time (+05:30).
+- The passenger's platform-change estimate is 5 minutes best case, 12 minutes usual and 25 minutes worst case.
 - The simulator owns the hidden truth, including real delays. The predictor sees only patchy readings.
 - The predictor must never read the hidden truth, simulator seed or simulator internal constants. In AWS, IAM must enforce this access boundary.
 - While a run is active, never copy the seed or real fog level into `Runs` or `Readings`.
@@ -81,3 +85,13 @@ Spring, Cognito, Amplify, EC2, RDS, Step Functions, any LLM, or any paid API.
 - The Maven parent has `core` and `lambdas` modules, JUnit 5, and one passing sample test in `core`.
 - `.gitignore`, `CREDITS.md` and a short `README.md` exist.
 - `PROGRESS.md` marks Phase 0 `DONE`.
+
+## Phase 1: Train data — Done when
+
+- At least three arriving and five departing train schedules load from JSON and pass station, time-order and route validation.
+- Every train has at least two independent public timetable sources recorded, plus `checkedOn` and origin `runningDays`; conflicts and selected values are recorded in `PROGRESS.md`.
+- The passenger's NDLS → DDU → PNBE split journey, caused by a waitlisted direct train, validates with 5/12/25-minute platform-change estimates.
+- Date conversion handles overnight trains and derives each train's origin service date from the journey date at DDU and that train's DDU stop day number.
+- Later DDU → PNBE trains are listed in scheduled order and trains not running on their derived origin date are skipped.
+- Tests cover overnight service dates, invalid time order, unknown stations, legs that do not meet, and filtering/ordering later trains.
+- `PROGRESS.md` marks Phase 1 `DONE` and records the passing full Maven test run.

@@ -2,8 +2,9 @@
 
 ## Current status
 
-- Last finished phase: Phase 0 — Setup (DONE).
-- Next phase: Phase 1 — Train data.
+- Last finished phase: Phase 1 — Train data (DONE).
+- Current phase: Phase 1 — Train data (DONE).
+- Next phase: Phase 2 — Simulator. Do not start it until requested.
 
 ## How to run and test
 
@@ -19,17 +20,21 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 
 - 2026-12-18 — Hackathon opening: user confirms it has opened; exact opening date/time and time zone are pending.
 - 2026-12-18 — Submission deadline: Sunday, 20 December 2026; exact time is unknown. Use 6:00 PM IST (Asia/Kolkata) as the provisional planning target until updated.
-- 2026-12-18 — Judging criteria: not available yet. The known hackathon rules are in `SPEC.md`; add judging criteria here when supplied.
+- 2026-12-18 — Judging criteria: not available yet. The user will provide them later.
 - 2026-12-18 — Backend language: plain Java 21.
 - 2026-12-18 — OS and shell: Windows 11, PowerShell.
 - 2026-12-18 — The user's version-output field was a placeholder. Local checks found Java 25.0.3, Node 24.11.0, Docker 28.5.1; Maven, AWS CLI and SAM CLI were not found. Use Maven Wrapper.
+- 2026-12-18 — Route: New Delhi (NDLS) → Pt. Deen Dayal Upadhyaya Junction (DDU) → Patna Junction (PNBE). The passenger is taking a split journey because the direct train was waitlisted.
+- 2026-12-18 — User approved the three arriving candidates and five DDU-to-PNBE candidates below, and delegated timetable selection to a two-or-more-source cross-check using the majority value. Ties prefer the source closest to official Indian Railways/NTES data. User approved all eight for Phase 1 without a separate manual NTES check.
+- 2026-12-18 — Platform change: best 5 minutes, usual 12 minutes, worst 25 minutes.
+- 2026-12-18 — Schedule day numbers and running days are interpreted relative to departure from each train's true origin. A DDU stop on day 2 means its train originated the prior calendar day.
 
 ## Phase log
 
 | Phase | Name | Status | What was built | Key files | Test result |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Setup | DONE | Project skeleton and handoff files | `pom.xml`, `core/`, `lambdas/`, `AGENTS.md`, `SPEC.md`, `PROGRESS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 1 test passed, 0 failures |
-| 1 | Train data | TODO | | | |
+| 1 | Train data | DONE | Eight cross-checked train schedules, JDK-only JSON loader, records, date-aware trip and backup-train validation | `core/src/main/java/com/fogmode/core/`, `core/src/main/resources/timetable/`, `SPEC.md`, `README.md`, `CREDITS.md` | `.\mvnw.cmd test` — BUILD SUCCESS; 10 tests passed, 0 failures, 0 errors |
 | 2 | Simulator | TODO | | | |
 | 3 | Patchy readings | TODO | | | |
 | 4 | Predictor | TODO | | | |
@@ -44,9 +49,52 @@ The Maven Wrapper downloads Apache Maven 3.10.3 and the Maven dependencies on fi
 | 13 | Final check | TODO | | | |
 | 14 | Video and writeup | TODO | | | |
 
+## Phase 1 timetable confirmation
+
+Timetables checked on 2026-12-18. Each train stores the source URLs and checked-on date in `core/src/main/resources/timetable/trains.json`. The trains are represented from their true origin through the selected DDU or PNBE stop segment, with all scheduled halts in that segment. Distances are cumulative from the true origin. The values below are the selected scheduled times; day numbers are shown as D1 or D2.
+
+| Use | Train | Origin service days | Selected segment schedule | Independent schedule sources |
+| --- | --- | --- | --- | --- |
+| Arrive at DDU | 12424 Dibrugarh Rajdhani | Daily | NDLS 16:20 D1 → CNB 21:00/21:05 D1 → PRYJ 23:08/23:10 D1 → DDU 01:13/01:20 D2 | [RailTC](https://railtc.in/train/12424-time-table), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12424), [eTrain](https://etrain.info/train/Dbrt-Rajdhani-12424/schedule) |
+| Arrive at DDU | 12314 Sealdah Rajdhani | Daily | NDLS 16:30 D1 → CNB 21:10/21:15 D1 → DDU 01:23/01:30 D2 | [RailTC](https://railtc.in/train/12314-running-status), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12314), [eTrain](https://etrain.info/train/Sealdah-Rajdhni-12314/schedule) |
+| Arrive at DDU | 12302 Howrah Rajdhani | Sun, Mon, Tue, Wed, Thu, Sat | NDLS 16:50 D1 → CNB 21:30/21:35 D1 → PRYJ 23:41/23:43 D1 → DDU 01:33/01:40 D2 | [RailTC](https://railtc.in/train/12302-time-table), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12302), [eTrain](https://etrain.info/train/Kolkata-Rjdhni-12302/schedule) |
+| Depart DDU for PNBE | 12306 Kolkata Rajdhani | Friday | NDLS 16:50 D1 → CNB 21:30/21:35 D1 → PRYJ 23:41/23:43 D1 → DDU 01:33/01:40 D2 → PNBE 04:18/04:25 D2 | [RailTC](https://app.railtc.in/train/12306-time-table), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12306), [ProKerala](https://www.prokerala.com/travel/indian-railway/trains/new-delhi-howrah-rajdhani-express-940.html) |
+| Depart DDU for PNBE | 12310 Rajendra Nagar Tejas Rajdhani | Daily | NDLS 17:10 D1 → CNB 21:50/21:55 D1 → PRYJ 00:01/00:03 D2 → DDU 01:53/02:00 D2 → DNR 04:15/04:17 D2 → PNBE 04:38/04:45 D2 | [RailTC](https://railtc.in/train/12310-time-table), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12310) |
+| Depart DDU for PNBE | 12394 Sampoorna Kranti Express | Daily | NDLS 17:30 D1 → CNB 22:22/22:30 D1 → MZP 01:43/01:45 D2 → DDU 03:18/03:25 D2 → ARA 05:13/05:15 D2 → DNR 05:48/05:50 D2 → PNBE 06:38/06:45 D2 | [RailTC](https://app.railtc.in/train/12394-time-table), [eRail](https://erail.in/train-enquiry/12394), [IndiaRailInfo](https://indiarailinfo.com/train/pdf/sampoorna-kranti-express-12394/1448/1078/12591#page=1) |
+| Depart DDU for PNBE | 12392 Shramjeevi SF Express | Daily | NDLS 13:10 D1 → GZB 13:51/13:53 D1 → MB 15:52/15:57 D1 → BE 17:16/17:18 D1 → SPN 18:23/18:25 D1 → LKO 21:20/21:30 D1 → MBLP 22:46/22:48 D1 → MFKA 23:04/23:05 D1 → SLN 23:33/23:35 D1 → JOP 00:36/00:38 D2 → BSB 02:10/02:20 D2 → DDU 03:30/03:35 D2 → DLN 04:18/04:20 D2 → GMR 04:31/04:33 D2 → BXR 04:52/04:54 D2 → DURE 05:11/05:13 D2 → BEA 05:32/05:34 D2 → ARA 06:00/06:05 D2 → BTA 06:21/06:23 D2 → DNR 06:48/06:50 D2 → PWS 06:57/06:59 D2 → PNBE 07:18/07:25 D2 | [RailTC](https://app.railtc.in/train/12392-time-table), [ProKerala](https://www.prokerala.com/travel/indian-railway/trains/shramjeevi-super-fast-express-1512.html), [IndiaRailInfo](https://d.indiarailinfo.com/train/pdf/shramjeevi-sf-express-12392/1563/334/12591#page=1) |
+| Depart DDU for PNBE | 12304 Poorva Express | Wed, Thu, Sat, Sun | SSB 16:35 D1 → NDLS 17:15/17:40 D1 → ALJN 19:13/19:15 D1 → TDL 20:13/20:15 D1 → ETW 21:08/21:10 D1 → CNB 22:55/23:05 D1 → PRYJ 01:15/01:20 D2 → DDU 03:38/03:45 D2 → BXR 05:03/05:05 D2 → ARA 05:45/05:50 D2 → DNR 06:22/06:24 D2 → PNBE 06:48/06:55 D2 | [RailTC](https://app.railtc.in/train/12304-time-table), [ConfirmTkt](https://www.confirmtkt.com/train-schedule/12304), [eRail](https://erail.in/train-enquiry/12304/DDU/HWH) |
+
+RailTC marks several displayed timetable pages `IRCTC_DIRECT`, making it the closest official-data signal available in this comparison. RailTC also states that it is independent and not affiliated with Indian Railways or IRCTC. It is not NTES. Values were selected by the user's majority-and-proximity rule; the conflicts below record the disagreements found while checking these schedules.
+
+### Source conflicts and selected values
+
+| Train | Conflict found | Selected value and reason |
+| --- | --- | --- |
+| 12424 | eTrain distances are CNB 439 km, PRYJ 633 km and DDU 774 km; RailTC and ConfirmTkt show 441, 636 and 788 km. [RailEnquiry's DDU arrivals feed](https://railenquiry.in/arrival-departure/DDU) shows 01:23/01:33, while train-specific schedules show 01:13/01:20. | Keep RailTC/ConfirmTkt distances 441/636/788 km by two-source agreement. Keep scheduled DDU 01:13/01:20, matching RailTC, ConfirmTkt and eTrain; the station feed does not identify that value as the scheduled timetable. |
+| 12314 | [RailEnquiry's DDU arrivals listing](https://railenquiry.in/arrival-departure/DDU) shows 01:35/01:45, while train-specific RailTC, ConfirmTkt and eTrain show 01:23/01:30. [Its schedule page](https://railenquiry.in/mobile/schedule?train=12314) omits Thursday from its running-day list and shows CNB/DDU distances 441/788 km vs 440/787 in the three agreeing train-specific schedules. | Use DDU 01:23/01:30, daily running days and distances 440/787 km, supported by RailTC, ConfirmTkt and eTrain. |
+| 12302 | eTrain shows DDU 01:35/01:45; RailTC and ConfirmTkt show 01:33/01:40. | Use DDU 01:33/01:40, the majority value and the RailTC schedule marked `IRCTC_DIRECT`. |
+| 12306 | [IndiaRailInfo's older route PDF](https://d.indiarailinfo.com/train/pdf/new-delhi-howrah-rajdhani-express-via-patna-12306/1319/12591/332#page=1) gives distances 1 km below RailTC/ConfirmTkt at CNB/PRYJ/DDU/PNBE: 440/635/787/999 vs 441/636/788/1000. [TotalTrainInfo's DDU-PNBE summary](https://www.totaltraininfo.com/source/ddu/dest/pnbe) lists DDU 01:45 and PNBE 04:20 and shows all seven day flags, while train-specific schedules say Friday only. | Use RailTC/ConfirmTkt distances and current shared times DDU 01:33/01:40, PNBE 04:18/04:25. Use Friday origin running day from train-specific RailTC, ConfirmTkt and ProKerala schedules. |
+| 12310 | [TotalTrainInfo's schedule](https://www.totaltraininfo.com/train/12310/schedule) (last updated 23-Feb-2025) omits the DNR stop and has CNB 21:52/21:57, DDU 01:55/02:05 and PNBE 04:40/04:50; its [DDU-PNBE summary](https://www.totaltraininfo.com/source/ddu/dest/pnbe) and [ConfirmTkt station-arrival page](https://www.confirmtkt.com/railway-stations/ddu) also list DDU 02:05. RailTC and ConfirmTkt train schedules show CNB 21:50/21:55, DDU 01:53/02:00, DNR 04:15/04:17 and PNBE 04:38/04:45. TotalTrainInfo's distances (CNB 440.2, PRYJ 634.7, DDU 787.3, PNBE 998.8 km) and [IndiaRailInfo's route PDF](https://indiarailinfo.com/train/pdf/new-delhi-rajendra-nagar-terminal-tejas-rajdhani-express-12310/1321/452/12591#page=1) (DDU/DNR/PNBE 787/989/999 km) are below the selected 441/636/788/1000 and 788/990/1000 km. | Use DDU 01:53/02:00, DNR 04:15/04:17, PNBE 04:38/04:45 and distances 788/990/1000 km from the matching current train-specific schedules. |
+| 12394 | [TotalTrainInfo's schedule](https://www.totaltraininfo.com/train/12394/schedule), last updated 02-May-2024, shows DDU 03:18/03:28, ARA 05:21/05:23 and PNBE 06:35/06:45; its [station-pair table](https://www.totaltraininfo.com/source/ddu/dest/pnbe) summarizes DDU 03:28 and PNBE 06:35 and omits the DNR stop. Current RailTC/eRail show DDU 03:18/03:25, ARA 05:13/05:15, DNR 05:48/05:50 and PNBE 06:38/06:45. TotalTrainInfo distances are CNB 440.2, MZP 724.2, DDU 787.3, ARA 949.7 and PNBE 998.7 km; [IndiaRailInfo](https://indiarailinfo.com/train/pdf/sampoorna-kranti-express-12394/1448/1078/12591#page=1) lists DDU/ARA/DNR/PNBE 787/950/989/999 km vs current 788/951/990/1000 km. | Use the current matching RailTC/eRail times, include DNR, and use their distances. RailTC marks its current timetable `IRCTC_DIRECT`. |
+| 12392 | [TotalTrainInfo's schedule](https://www.totaltraininfo.com/train/12392/schedule), last updated 02-May-2024, differs at MB 16:02/16:10 vs 15:52/15:57; BE 17:38/17:40 vs 17:16/17:18; SPN 18:45/18:47 vs 18:23/18:25; BSB 02:35/02:45 vs 02:10/02:20; DDU 03:33/03:43 vs 03:30/03:35; DLN 04:25/04:27 vs 04:18/04:20; GMR 04:36/04:38 vs 04:31/04:33; BXR 05:07/05:09 vs 04:52/04:54; DURE 05:21/05:23 vs 05:11/05:13; BEA 05:42/05:44 vs 05:32/05:34; ARA 06:03/06:08 vs 06:00/06:05; DNR 06:40/06:42 vs 06:48/06:50; PWS 06:47/06:49 vs 06:57/06:59; PNBE 07:05/07:15 vs 07:18/07:25. It uses old code NHH for the 22:46/22:48 stop that current schedules identify as MBLP. Current RailTC, ProKerala and IndiaRailInfo agree on the selected schedule. IndiaRailInfo distances are 1 km below RailTC at GZB/MB/BE/SPN/LKO/MBLP/MFKA/SLN/JOP/BSB, DLN/GMR/BXR/DURE/BEA/ARA/BTA/PWS/PNBE and 2 km at DNR; DDU distances match. RailTC distances for those stops are 26/167/258/328/493/582/601/632/718/776/850/866/887/903/934/955/977/998/1004/995 km vs IndiaRailInfo 25/166/256/327/491/580/599/630/716/774/849/865/886/902/933/954/976/997/1003/993. | Use the current matching DDU 03:30/03:35 through PNBE 07:18/07:25 timetable from three current sources. Use current RailTC distances, marked `IRCTC_DIRECT`. |
+| 12304 | [TotalTrainInfo's 2024 schedule](https://www.totaltraininfo.com/train/12304/schedule) starts at NDLS 17:40 rather than the true origin SSB 16:35 and reports DDU 03:45/03:55, BXR 04:56/04:58, DNR 06:23/06:25 and PNBE 06:50/07:00. Its [DDU-PNBE table](https://www.totaltraininfo.com/source/ddu/dest/pnbe) gives all seven day flags even though current train-specific schedules say Wed/Thu/Sat/Sun only. Current RailTC/ConfirmTkt show SSB 16:35, NDLS 17:15/17:40, DDU 03:38/03:45, BXR 05:03/05:05, DNR 06:22/06:24 and PNBE 06:48/06:55. [IndiaRailInfo's route excerpt](https://indiarailinfo.com/train/pdf/poorva-express-via-patna-12304/1254/664/12591#page=1) starts at NDLS and measures from there, giving DDU/PNBE distances 787/999 km rather than the true SSB-origin 800/1012 km. | Use current RailTC/ConfirmTkt times, running days and true SSB origin. Day-2 DDU means a service reaching DDU on Saturday originated Friday, when this train does not run. |
+
+The full route rows for the eight train records are available in `core/src/main/resources/timetable/trains.json`; each record has at least two independent source links and `checkedOn: 2026-12-18`.
+
+## Phase 1 completion evidence
+
+- Three selected NDLS-to-DDU trains and five DDU-to-PNBE trains load through `TimetableLoader`; `TimetableTest.loadsThreeArrivalsAndFiveDeparturesWithSources` confirms the counts, source fields, checked-on dates and the 5/12/25-minute trip.
+- `Timetable` validates known station codes, route order, day numbers and increasing scheduled times. The invalid-time and unknown-station tests assert readable errors.
+- `Timetable.originDateForJunction` derives the date independently for each train from its DDU day number. Tests cover both day-1 and day-2 junction stops, including the previous-day Friday origin for a Saturday DDU stop.
+- `TimetableValidator.validateTrip` verifies that the two routes meet at DDU, that the second departure follows the first arrival, and that each train runs on its own derived origin date. Tests cover a route mismatch, too-early connection and non-running service date.
+- `Timetable.laterTrainsFrom` returns later DDU-to-PNBE departures in time order and excludes the Friday-origin Poorva when the passenger reaches DDU on Saturday; verified by `TimetableTest.listsLaterTrainsInTimeOrderAndSkipsWrongOriginDay`.
+- Test evidence: `.\mvnw.cmd test` — `BUILD SUCCESS`; 10 tests passed, 0 failures, 0 errors across `core` and the full Maven reactor.
+- The timetable has been approved in chat: the user approved all eight selected trains and directed the source-majority selection method. Source links, checked-on dates and every recorded schedule conflict are in the JSON resources and this file.
+- No third-party libraries were added in Phase 1. `CREDITS.md` records Codex use and the existing test/build tools and licences.
+
 ## Known problems
 
 - Exact hackathon opening time and submission deadline time are pending confirmation; 6:00 PM IST on 20 December 2026 is provisional.
 - Judging criteria are not available yet.
 - Java 21, AWS CLI and SAM CLI are not installed in the checked environment. Maven itself is not installed; `mvnw.cmd` is included and downloads Maven and dependencies on first use. Java 25 is available locally.
-- Train numbers and timetable are not selected yet. No train-data provider or app features have been built in Phase 0.
+- Timetable sources are public secondary sources, not NTES; current source conflicts and the selected values are recorded above. The schedules may change after the checked-on date.
